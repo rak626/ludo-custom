@@ -85,7 +85,7 @@ Track submission: `(START[color] + pos) % 52` for `pos 0..50`; safe squares `[0,
 - Wire `modes/local.js`: hot-seat pass-and-play through the same turn reducer; local timer.
 - **Gate:** complete 2-, 3-, and 4-player local games played through the UI; rules match Phase 1 tests.
 
-## Phase 3 — Supabase schema + online lobby
+## Phase 3 — Supabase schema + online lobby — DONE
 - Update `supabase/schema.sql`:
   - unique `(room_id, color)` to make first-come-first-served color selection race-safe;
   - `turn_deadline` (or equivalent) and any needed turn fields in `game_state`;
@@ -96,6 +96,13 @@ Track submission: `(START[color] + pos) % 52` for `pos 0..50`; safe squares `[0,
 - Build lobby UI: create room (6-char code, host), join by code, name input, color picker restricted to available colors, ready toggle, player list, host-only start with ≥2 ready, max 4, leave lobby.
 - Persist `{ playerId, roomCode }` in localStorage; on page load validate and auto-rejoin lobby/room.
 - **Gate:** two browser profiles create/join/ready/start; duplicate color race resolves cleanly; refresh returns to same lobby.
+
+**Implemented (Phase 3):**
+- `supabase/schema.sql` is idempotent: schema/migrations for `rooms`/`players`/`game_state`, unique `(room_id, color)`, triggers (`enforce_room_join`, `handle_player_leave`, `touch_room_updated_at`, `set_updated_at`), `start_room` RPC, permissive anon RLS (documented casual limitation), and realtime publication membership. Validated locally against Postgres 17 as `anon`.
+- `src/online/session.js` + `src/online/rooms.js`: session persistence, room create/join/fetch/ready/touch/leave/start, code normalization, friendly error mapping, code collision retries, realtime subscription to the room row.
+- UI: Home enables Create/Join when Supabase is configured; Create room screen; two-step Join screen with live color availability and duplicate-color recovery; Lobby with room code/copy, connection pill, 4 color slots, badges, ready toggle, host-only Start (requires host ready + ≥2 ready; unready removed on start), leave; auto-rejoin boot spinner; "Game started" staging screen for playing rooms (live board sync is Phase 4).
+- Start rule confirmed: host must be ready and at least 2 players must be ready; unready players are removed on start and receive a "no longer in that room" notice.
+- Gate verified with three isolated browser profiles against a mock Supabase backend (+ real client service code): create/join, realtime lobby updates, stale-color race recovery, host/guest ready, start removing unready player, refresh auto-rejoin, leave/session clearing, mobile layout (390px) without overflow, zero console errors. `tests/online.test.js` adds 13 unit tests with a fake Supabase client (45 tests total passing).
 
 ## Phase 4 — Online game sync + resilience
 - `modes/online.js` wraps engine actions with optimistic-lock writes:

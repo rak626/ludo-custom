@@ -11,7 +11,9 @@ const DEFAULTS = [
   { name: 'Player 4', color: 'Blue' },
 ];
 
-export function renderHome(root, { onLocal }) {
+export function renderHome(root, {
+  onLocal, onCreate, onJoin, onlineEnabled = false, notice = '', noticeTone = 'info', onRetry = null,
+}) {
   root.innerHTML = `
     <section class="screen home-screen">
       <div class="home-glow" aria-hidden="true"></div>
@@ -22,18 +24,25 @@ export function renderHome(root, { onLocal }) {
           </div>
           <p class="eyebrow">Classic board game · custom dice</p>
           <h1>Ludo</h1>
-          <p class="lead">Roll, race, cut and stack. Pass and play with 2–4 friends on one screen.</p>
+          <p class="lead">Roll, race, cut and stack. Pass and play with 2–4 friends on one screen, or start an online room.</p>
         </div>
+        ${notice ? `
+          <div class="notice-banner ${noticeTone === 'error' ? 'is-error' : ''}" id="home-notice" role="${noticeTone === 'error' ? 'alert' : 'status'}">
+            <span>${esc(notice)}</span>
+            ${onRetry ? '<button class="btn btn-small btn-secondary" id="retry-reconnect" type="button">Retry</button>' : ''}
+          </div>` : ''}
         <div class="home-actions">
           <button class="btn btn-primary btn-large" id="play-local" type="button">
             <span>Play locally</span>
             <small>2–4 players · hot-seat</small>
           </button>
           <div class="online-row">
-            <button class="btn btn-secondary" id="create-room" type="button" disabled>Create online room</button>
-            <button class="btn btn-secondary" id="join-room" type="button" disabled>Join with code</button>
+            <button class="btn btn-secondary" id="create-room" type="button" ${onlineEnabled ? '' : 'disabled'}>Create online room</button>
+            <button class="btn btn-secondary" id="join-room" type="button" ${onlineEnabled ? '' : 'disabled'}>Join with code</button>
           </div>
-          <p class="hint">Online rooms are coming in the next phases of the build.</p>
+          <p class="hint">${onlineEnabled
+            ? 'Create a room and share the 6-character code with friends.'
+            : 'Add Supabase credentials to .env to enable online rooms.'}</p>
         </div>
         <div class="rules-card">
           <span><b>6</b> leaves base &amp; grants an extra roll</span>
@@ -43,6 +52,9 @@ export function renderHome(root, { onLocal }) {
       </div>
     </section>`;
   root.querySelector('#play-local').addEventListener('click', onLocal);
+  if (onlineEnabled && onCreate) root.querySelector('#create-room').addEventListener('click', onCreate);
+  if (onlineEnabled && onJoin) root.querySelector('#join-room').addEventListener('click', onJoin);
+  if (onRetry) root.querySelector('#retry-reconnect')?.addEventListener('click', onRetry);
 }
 
 export function renderLocalSetup(root, { onStart, onBack }) {
