@@ -1,0 +1,132 @@
+# Implementation plan — `ludo-custom`
+
+Spec: `plan/ludo-game.md` (repo `/home/rakesh/workstation/projects/ludo-custom`).
+Current repo is a prototype: scaffold, schema, partial engine, and a text-only canvas UI. This plan reorganizes implementation around the spec, with the engine as a tested foundation shared by local and online modes.
+
+## Target architecture
+
+```
+src/
+  main.js               # bootstrap + screen switching
+  engine/               # pure JS, no DOM/Supabase imports
+    constants.js        # colors, safe squares, start indexes, path lengths
+    board.js            # 52-square track, home columns, base/center coordinates
+    dice.js             # DiceMachine (custom dice rules)
+    rules.js            # legalMoves, applyMove, capture, block, home, win
+    turn.js             # turn flow reducer: roll → move → extra rolls → next player
+    state.js            # createGame, serialize/deserialize persisted state
+  render/
+    board.js            # static canvas board (15×15 grid)
+    tokens.js           # token drawing, stacking offsets, animation, hit-testing
+  ui/
+    screens.js          # home / lobby / game / win overlays
+    lobby.js            # create/join, name + color, ready, start
+    game-ui.js          # dice button, legal-move highlighting, timer, status
+  modes/
+    local.js            # in-memory adapter, 2–4 hot-seat players
+    online.js           # Supabase room/sync/turn-lock/reconnect adapter
+  net/
+    room.js             # room + player CRUD, room code generation
+    sync.js             # realtime subscription, CAS persist, retry
+    presence.js         # heartbeat, disconnect detection, timeout skip
+  supabase.js
+tests/
+  dice.test.js
+  rules.test.js
+  turn.test.js
+supabase/schema.sql
+```
+
+**Single state contract** used by both modes, matching `game_state`:
+
+```js
+{
+  players: [{ id, name, color }],          // turn order = Red→Green→Yellow→Blue
+  tokens: { [pid]: [4 numbers] },          // -1 base, 0..51 outer track, 52..57 home column (57 = center)
+  current: pid,
+  phase: 'roll' | 'move' | 'gameover',
+  dice: {
+    seq: [], pending: [], extraRolls: 0,   // full dice/turn state, persisted in `dice` jsonb
+    turnSnapshot: { tokens, extraRolls }   // for rolling back on 6,6,6
+  },
+  winner: pid | null,
+  deadlineAt: ISO timestamp | null         // 15s action timer
+}
+```
+
+Track submission: `(START[color] + pos) % 52` for `pos 0..51`; safe squares `[0,8,13,21,26,34,39,47]`.
+
+---
+
+## Phase 0 — Prep and cleanup
+- Remove Vite boilerplate (`src/counter.js`, `src/assets/*`, `public/favicon.svg`, `public/icons.svg`).
+- Add Vitest as dev dependency; add `test` script.
+- Add `.env` to `.gitignore`; initialize git (optional, but recommended before big rewrites).
+- Add README: local setup, Supabase SQL step, env vars, deploy.
+- **Gate:** clean project, `npm run dev` and `npm test` work.
+
+## Phase 1 — Engine + unit tests (foundation, blocks everything else)
+1. **Board/constants:** explicit 52-square coordinate graph, home columns, bases, center; one source of truth for engine and renderer.
+2. **Dice + turn reducer:** rewrite existing `DiceMachine` logic into a strict state machine:
+   - roll 1–5 ends roll sequence after its move;
+   - 6 / 6,6 grant extra roll; 6,6,6 voids the sequence → re-roll;
+   - re-roll after void: 6 continues, 1–5 ends turn as a single move;
+   - 6,6,5 ends; 6,6,6+4 → only 4; 6,6,6+6,4 → 6 and 4;
+   - extra-roll credit counter: +1 for rolling 6, +1 capture (“cut”), +1 token home (6+cut = 2 extra rolls); turn ends when rolls and credits are exhausted.
+3. **Move rules:** leave base only on 6; separate move per die; no summing; own-token blocking; stacking; opponent pass-over; capture and return to base; 8 safe squares; exclusive home columns; exact roll to enter home column/center; overshoot invalid; optional captures; no legal move skips that die (not necessarily whole turn); win when all 4 tokens reach center; must move if legal move exists.
+4. **Turn timer hook:** `deadlineAt` set when a player must act; `skipTurn(state)` used by timeout/disconnect.
+5. **Tests** covering every rule above before touching UI.
+- **Gate:** all Vitest tests pass for dice, legality, capture/block/home, turn order (2/3/4 players), extra-roll stacking, triple-six rollback, win.
+
+## Phase 2 — Canvas renderer + local hot-seat mode
+- Draw standard 15×15 Ludo board on canvas (bases, 52 track cells, home columns, center).
+- Draw 4 tokens per color with stack offsets; highlight legal moves; click token/target to choose move; animate token movement and capture return.
+- Build screens: Home (Local / Create / Join), local player setup (2–4 players, names and colors), Game HUD (turn, dice, timer, status), win overlay.
+- Wire `modes/local.js`: hot-seat pass-and-play through the same turn reducer; local timer.
+- **Gate:** complete 2-, 3-, and 4-player local games played through the UI; rules match Phase 1 tests.
+
+## Phase 3 — Supabase schema + online lobby
+- Update `supabase/schema.sql`:
+  - unique `(room_id, color)` to make first-come-first-served color selection race-safe;
+  - `turn_deadline` (or equivalent) and any needed turn fields in `game_state`;
+  - `updated_at` handling for optimistic locking;
+  - add `rooms`, `players`, `game_state` to `supabase_realtime` publication;
+  - keep anon RLS policies per plan (casual, room-code-as-secret), documenting the limitation.
+- Include a small "how to apply SQL" section in README.
+- Build lobby UI: create room (6-char code, host), join by code, name input, color picker restricted to available colors, ready toggle, player list, host-only start with ≥2 ready, max 4, leave lobby.
+- Persist `{ playerId, roomCode }` in localStorage; on page load validate and auto-rejoin lobby/room.
+- **Gate:** two browser profiles create/join/ready/start; duplicate color race resolves cleanly; refresh returns to same lobby.
+
+## Phase 4 — Online game sync + resilience
+- `modes/online.js` wraps engine actions with optimistic-lock writes:
+  `update game_state ... where room_id = code and updated_at = expected and current_turn = myId`; on 0 rows → refetch, re-apply intent if still valid, retry (bounded).
+- Subscribe to `game_state` and `players` changes via Supabase Realtime; on `SUBSCRIBED`, on `online` event, and on tab visibility change, refetch full state.
+- Heartbeat: update `players.last_seen` every 10s and `is_connected = true`.
+- Disconnect handling: any connected client that sees current player `last_seen` > 60s old attempts CAS skip; mark `is_connected = false`.
+- Turn timeout: 15s deadline; on expiry attempt CAS skip to next player; clear dice/extra-roll state.
+- Verify failure modes: host leaves (room persists, game continues), network drop/reconnect, mid-game refresh restores state, conflict retry.
+- **Gate:** multi-tab 2–4 player online games; forced stale-write conflict resolves; closing one tab auto-skips after threshold; refresh mid-game resumes.
+
+## Phase 5 — Game lifecycle and polish
+- Win overlay with winner, **New game** (host resets `game_state` for current players) and **Leave room**.
+- Leave behavior: remove from `players` in lobby; mid-game mark disconnected and auto-skip (tokens remain).
+- Error/toast states for Supabase failures, room not found, room full.
+- Responsive canvas scaling and basic mobile/touch hit-testing cleanup.
+- **Gate:** win → new game and leave flows work in local and online modes.
+
+## Phase 6 — Validation and deploy
+- Run unit tests + manual smoke checklist: 2/3/4 players local and online, capture, block/stack, home exact count, triple six, extra-roll stacking, disconnect/timeout, reconnection.
+- Add `vercel.json` only if needed (static Vite app usually needs none); document `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` for Vercel.
+- Deploy preview, test with two devices/browsers.
+- **Gate:** Vercel preview playable end-to-end.
+
+**Dependency order:** `0 → 1 → {2, 3} → 4 → 5 → 6` (Phases 2 and 3 can be done in parallel since both depend only on Phase 1; Phase 4 needs both).
+
+---
+
+## Rule/design decisions to confirm before Phase 1
+
+1. **Triple 6 and moves timing:** Proposed: rolls apply immediately as moves (roll → move → extra roll), and a third consecutive 6 restores the turn-start snapshot (undoes that turn’s moves, resets extra-roll credits) then forces a re-roll. This matches “6,6,6 voided” and “three 6s + 4 → only 4 counts”. Alternative: roll the whole sequence first, then apply moves. **Awaiting decision.**
+2. **Own-token block vs stacking:** Spec says own tokens block passing/landing but also allows stacking. Proposed: own tokens block passing/landing on the main track, except landing/stacking allowed on your own starting square and safe squares. Do stacks also block opponents, or do opponents pass over everything as written? **Awaiting decision.**
+3. **Timer:** 15s per decision (roll/move) rather than one 15s budget for the whole multi-roll turn, and applied in local mode too? **Assumed yes unless corrected.**
+4. **Leave mid-game:** keep the player row/tokens and mark disconnected (skip turns) rather than deleting, so reconnection can resume. **Assumed yes unless corrected.**

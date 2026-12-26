@@ -1,0 +1,7 @@
+body{margin:0;font-family:sans-serif;background:#111;color:#eee}
+#app{padding:16px}
+.hidden{display:none}
+canvas{border:2px solid #444;background:#222}
+button{padding:8px 12px;margin:4px;cursor:pointer}
+input{padding:8px;margin:4px}
+#lobby,#controls{max-width:600px}
