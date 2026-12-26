@@ -42,30 +42,30 @@ supabase/schema.sql
 ```js
 {
   players: [{ id, name, color }],          // turn order = Red→Green→Yellow→Blue
-  tokens: { [pid]: [4 numbers] },          // -1 base, 0..51 outer track, 52..57 home column (57 = center)
+  tokens: { [pid]: [4 numbers] },          // -1 base, 0..50 outer track, 51..55 home column, 56 center
   current: pid,
   phase: 'roll' | 'move' | 'gameover',
   dice: {
-    seq: [], pending: [], extraRolls: 0,   // full dice/turn state, persisted in `dice` jsonb
-    turnSnapshot: { tokens, extraRolls }   // for rolling back on 6,6,6
+    rolls: [], extraRolls: 0, sixStreak: 0, lastRoll: null, // persisted in `dice` jsonb
+    turnSnapshot: { tokens }              // rolling back on 6,6,6
   },
   winner: pid | null,
-  deadlineAt: ISO timestamp | null         // 15s action timer
+  deadlineAt: ISO timestamp | null         // 15s decision timer
 }
 ```
 
-Track submission: `(START[color] + pos) % 52` for `pos 0..51`; safe squares `[0,8,13,21,26,34,39,47]`.
+Track submission: `(START[color] + pos) % 52` for `pos 0..50`; safe squares `[0,8,13,21,26,34,39,47]`. A token passes 51 outer squares on its own relative path (one absolute square is skipped before its home entry), then 5 home cells and the center: 57 positions, 56 steps from start.
 
 ---
 
-## Phase 0 — Prep and cleanup
+## Phase 0 — Prep and cleanup — DONE (`5fa34a3`)
 - Remove Vite boilerplate (`src/counter.js`, `src/assets/*`, `public/favicon.svg`, `public/icons.svg`).
 - Add Vitest as dev dependency; add `test` script.
 - Add `.env` to `.gitignore`; initialize git (optional, but recommended before big rewrites).
 - Add README: local setup, Supabase SQL step, env vars, deploy.
 - **Gate:** clean project, `npm run dev` and `npm test` work.
 
-## Phase 1 — Engine + unit tests (foundation, blocks everything else)
+## Phase 1 — Engine + unit tests (foundation) — DONE (`425bd42`, 32 tests)
 1. **Board/constants:** explicit 52-square coordinate graph, home columns, bases, center; one source of truth for engine and renderer.
 2. **Dice + turn reducer:** rewrite existing `DiceMachine` logic into a strict state machine:
    - roll 1–5 ends roll sequence after its move;
@@ -78,7 +78,7 @@ Track submission: `(START[color] + pos) % 52` for `pos 0..51`; safe squares `[0,
 5. **Tests** covering every rule above before touching UI.
 - **Gate:** all Vitest tests pass for dice, legality, capture/block/home, turn order (2/3/4 players), extra-roll stacking, triple-six rollback, win.
 
-## Phase 2 — Canvas renderer + local hot-seat mode
+## Phase 2 — Canvas renderer + local hot-seat mode — DONE
 - Draw standard 15×15 Ludo board on canvas (bases, 52 track cells, home columns, center).
 - Draw 4 tokens per color with stack offsets; highlight legal moves; click token/target to choose move; animate token movement and capture return.
 - Build screens: Home (Local / Create / Join), local player setup (2–4 players, names and colors), Game HUD (turn, dice, timer, status), win overlay.
@@ -124,9 +124,9 @@ Track submission: `(START[color] + pos) % 52` for `pos 0..51`; safe squares `[0,
 
 ---
 
-## Rule/design decisions to confirm before Phase 1
+## Rule/design decisions (adopted defaults, implemented in Phase 1)
 
-1. **Triple 6 and moves timing:** Proposed: rolls apply immediately as moves (roll → move → extra roll), and a third consecutive 6 restores the turn-start snapshot (undoes that turn’s moves, resets extra-roll credits) then forces a re-roll. This matches “6,6,6 voided” and “three 6s + 4 → only 4 counts”. Alternative: roll the whole sequence first, then apply moves. **Awaiting decision.**
-2. **Own-token block vs stacking:** Spec says own tokens block passing/landing but also allows stacking. Proposed: own tokens block passing/landing on the main track, except landing/stacking allowed on your own starting square and safe squares. Do stacks also block opponents, or do opponents pass over everything as written? **Awaiting decision.**
-3. **Timer:** 15s per decision (roll/move) rather than one 15s budget for the whole multi-roll turn, and applied in local mode too? **Assumed yes unless corrected.**
-4. **Leave mid-game:** keep the player row/tokens and mark disconnected (skip turns) rather than deleting, so reconnection can resume. **Assumed yes unless corrected.**
+1. **Triple 6 and moves timing:** rolls apply immediately as moves (roll → move → extra roll). A third consecutive 6 restores the turn-start token snapshot, resets the dice/extra-roll state, and forces the same player to re-roll. Re-roll 6 continues; 1–5 ends the turn after its move. Matches “6,6,6 voided”, “three 6s + 4 → only 4 counts”, “three 6s + 6,4 → both count”.
+2. **Own-token block vs stacking:** own tokens block passing and landing, except landing/stacking is allowed on any safe square (including own start) and all finished tokens stack in the center. Stacks do not block opponents; opponents pass over everything and are captured only when landing on an unsafe square. Home-column cells block passing/landing; center stacks.
+3. **Timer:** 15s per decision (roll/move), deadline reset on each new decision, applied in local and online modes; timeout skips the remaining turn.
+4. **Leave mid-game:** keep the player row/tokens and mark disconnected (skip turns) rather than deleting, so reconnection can resume (online, Phase 4).

@@ -93,11 +93,8 @@ describe('turn flow', () => {
   });
 
   it('six with no legal move still grants an extra roll', () => {
-    // All red tokens at home except one at 56? Use blocked base: no, base+6 is legal.
-    // Construct: tokens at 2,3,4,5 (all blocked) and roll 6 -> token at 5 can jump? Own at 2-4 blocks all.
-    let s = game([2, 3, 4, 5, -1].slice(0, 4));
-    // pos 5 rolling 6 passes none (dest 11) -> legal. Put all four tightly blocked on home lane:
-    s = game([51, 52, 53, 54]);
+    // All tokens sit in the home column: every 6 either overshoots or is blocked.
+    let s = game([51, 52, 53, 54]);
     const res = applyRoll(s, 6);
     s = res.state;
     expect(res.event).toMatchObject({ type: 'no-move', extraRoll: true });

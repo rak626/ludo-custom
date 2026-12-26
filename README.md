@@ -51,13 +51,20 @@ npm run dev
 ```
 index.html              # app shell
 src/
-  main.js               # app entry / current prototype UI
-  engine.js             # game engine (being split into src/engine/ per plan)
-  supabase.js           # Supabase client (null when env vars missing)
+  main.js               # app entry + screen navigation
   style.css             # styles
+  engine/               # pure rules: constants, board, dice, rules, turn
+  render/               # canvas board + token drawing/animation helpers
+  modes/local.js        # local hot-seat mode adapter
+  ui/                   # home/setup screens + game HUD controller
+  supabase.js           # Supabase client (used from Phase 3 onward)
+tests/                  # Vitest engine tests (dice, rules, turn)
 supabase/schema.sql     # database tables + RLS policies
 plan/                   # game spec + implementation plan
 ```
+
+Current status: **local hot-seat mode (2–4 players) is playable**. Online rooms
+are planned in Phases 3–4 of the implementation plan.
 
 ## Deploy to Vercel
 
