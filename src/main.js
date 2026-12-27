@@ -1,15 +1,18 @@
 import './style.css';
 import { renderHome, renderLocalSetup } from './ui/lobby.js';
 import {
-  renderCreateRoom, renderJoinRoom, mountRoomLobby, mountStartedRoom,
+  renderCreateRoom, renderJoinRoom, mountRoomLobby,
 } from './ui/online-lobby.js';
 import { mountGame } from './ui/game-ui.js';
 import { supabase, onlineEnabled } from './supabase.js';
 import { createRoomsService, friendlyError } from './online/rooms.js';
+import { createGameSync } from './online/game-sync.js';
+import { createOnlineMode } from './modes/online.js';
 import { loadSession, clearSession } from './online/session.js';
 
 const root = document.querySelector('#app');
 const service = onlineEnabled ? createRoomsService(supabase) : null;
+const gameSync = onlineEnabled ? createGameSync(supabase) : null;
 
 let cleanupCurrent = null;
 let bootToken = 0;
@@ -85,25 +88,80 @@ function enterLobby(code, playerId) {
         noticeTone: 'error',
       });
     },
-    onPlaying: (info) => showStarted({
-      code,
-      playerId,
-      room: info.room,
-      players: info.players,
-      state: info.state || null,
-    }),
+    onPlaying: (info) => handleLobbyPlaying({ code, playerId, info }),
   });
   cleanupCurrent = lobby.cleanup;
 }
 
-function showStarted({ code, playerId, room, players, state }) {
-  if (!service) { showHome(); return; }
+function handleLobbyPlaying({ code, playerId, info }) {
+  if (!gameSync) { showHome(); return; }
+  const started = info.state || null;
+  if (started && started.tokens && started.dice) {
+    const players = info.players?.length ? info.players : (started.players || []);
+    enterOnlineGame({ code, playerId, row: started, players });
+    return;
+  }
+  loadOnlineGame(code, playerId);
+}
+
+function showBootScreen(message) {
+  root.innerHTML = `
+    <section class="screen boot-screen">
+      <div class="panel boot-panel" role="status" aria-live="polite">
+        <div class="boot-dots" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <p class="muted">${message}</p>
+      </div>
+    </section>`;
+}
+
+function enterOnlineGame({ code, playerId, row, players }) {
+  if (!gameSync) { showHome(); return; }
   resetScreen();
-  const screen = mountStartedRoom(root, {
-    service, code, playerId, room, players, state,
-    onHome: () => showHome(),
+  const mode = createOnlineMode({
+    sync: gameSync,
+    code,
+    playerId,
+    initialRow: row,
+    initialPlayers: players || [],
   });
-  cleanupCurrent = screen.cleanup;
+  const game = mountGame(root, {
+    mode,
+    onHome: () => {
+      clearSession();
+      showHome();
+    },
+    modeLabel: `Room ${code}`,
+    homeLabel: '← Leave room',
+    allowPlayAgain: false,
+    online: true,
+  });
+  cleanupCurrent = game.cleanup;
+}
+
+async function loadOnlineGame(code, playerId) {
+  if (!gameSync) { showHome(); return; }
+  const token = ++bootToken;
+  resetScreen();
+  showBootScreen('Loading the game…');
+  try {
+    const { row, players } = await gameSync.fetchGame(code);
+    if (token !== bootToken) return;
+    if (!row || !players.some((p) => p.id === playerId)) {
+      clearSession();
+      showHome({ notice: 'That game is no longer available.', noticeTone: 'error' });
+      return;
+    }
+    enterOnlineGame({ code, playerId, row, players });
+  } catch (err) {
+    if (token !== bootToken) return;
+    showHome({
+      notice: `Couldn't load the online game: ${friendlyError(err).message}`,
+      noticeTone: 'error',
+      onRetry: () => loadOnlineGame(code, playerId),
+    });
+  }
 }
 
 async function boot() {
@@ -137,7 +195,16 @@ async function boot() {
       if (token !== bootToken) return;
       enterLobby(session.roomCode, session.playerId);
     } else if (room.status === 'playing') {
-      showStarted({ code: session.roomCode, playerId: session.playerId, room, players });
+      const { row, players: gamePlayers } = await gameSync.fetchGame(session.roomCode);
+      if (token !== bootToken) return;
+      if (!row) {
+        clearSession();
+        showHome({ notice: 'Your previous game is no longer available.', noticeTone: 'error' });
+        return;
+      }
+      enterOnlineGame({
+        code: session.roomCode, playerId: session.playerId, row, players: gamePlayers,
+      });
     } else {
       clearSession();
       showHome({ notice: 'Your previous game has ended.', noticeTone: 'info' });

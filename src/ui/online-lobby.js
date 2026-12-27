@@ -1,5 +1,5 @@
 import { COLORS, COLOR_HEX, COLOR_DARK } from '../engine/index.js';
-import { normalizeRoomCode, isValidRoomCode, friendlyError, sortPlayers } from '../online/rooms.js';
+import { normalizeRoomCode, isValidRoomCode, friendlyError } from '../online/rooms.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -648,57 +648,4 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
   refresh();
 
   return { cleanup };
-}
-
-export function mountStartedRoom(root, { service, code, playerId, players = [], state = null, onHome }) {
-  const roomCode = normalizeRoomCode(code);
-  let leaving = false;
-  let cleaned = false;
-  const sorted = sortPlayers(players);
-  const starterId = state?.current_turn || sorted[0]?.id || null;
-
-  root.innerHTML = `
-    <section class="screen started-screen">
-      <div class="panel started-panel">
-        <div class="lobby-topbar">
-          <button class="link-back" id="started-leave" type="button">← Leave room</button>
-        </div>
-        <p class="eyebrow">Online room · ${esc(roomCode)}</p>
-        <h2>Game started</h2>
-        <p class="muted">Seats are locked in. The live online board opens here in the next build step.</p>
-        <ol class="turn-order" id="turn-order">
-          ${sorted.map((p, index) => `
-            <li class="turn-order-item" style="--pcolor:${COLOR_HEX[p.color] || '#888'}">
-              <span class="turn-index">${index + 1}</span>
-              <span class="turn-dot" aria-hidden="true"></span>
-              <span class="turn-name">${esc(p.name)}${p.id === playerId ? ' <span class="badge badge-you">You</span>' : ''}</span>
-              <span class="turn-color">${esc(p.color)}</span>
-              ${p.id === starterId ? '<span class="badge badge-ready">Starts</span>' : ''}
-            </li>`).join('')}
-        </ol>
-        <p class="form-error" id="started-error" role="alert" hidden></p>
-      </div>
-    </section>`;
-
-  const leaveEl = root.querySelector('#started-leave');
-  const errorEl = root.querySelector('#started-error');
-
-  leaveEl.addEventListener('click', async () => {
-    if (leaving) return;
-    leaving = true;
-    leaveEl.disabled = true;
-    showError(errorEl, '');
-    try {
-      await service.leaveRoom(roomCode, playerId);
-      if (cleaned) return;
-      cleaned = true;
-      onHome?.();
-    } catch (err) {
-      leaving = false;
-      leaveEl.disabled = false;
-      showError(errorEl, friendlyError(err).message);
-    }
-  });
-
-  return { cleanup() { cleaned = true; } };
 }

@@ -625,6 +625,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,0.18); }
 .conn-pill[data-state="live"] .conn-dot { background: #34d399; box-shadow: 0 0 0 3px rgba(52,211,153,0.18); }
 .conn-pill[data-state="reconnecting"] .conn-dot { background: #f87171; box-shadow: 0 0 0 3px rgba(248,113,113,0.18); }
+.conn-pill[data-state="offline"] .conn-dot { background: #94a3b8; box-shadow: 0 0 0 3px rgba(148,163,184,0.18); }
+.game-conn[hidden] { display: none; }
+.game-conn { padding: 4px 9px; font-size: 10.5px; }
 .lobby-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .lobby-header h2 { margin: 0 0 4px; font-size: clamp(24px, 4vw, 32px); letter-spacing: -0.02em; }
 .room-code {

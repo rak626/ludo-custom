@@ -104,7 +104,7 @@ Track submission: `(START[color] + pos) % 52` for `pos 0..50`; safe squares `[0,
 - Start rule confirmed: host must be ready and at least 2 players must be ready; unready players are removed on start and receive a "no longer in that room" notice.
 - Gate verified with three isolated browser profiles against a mock Supabase backend (+ real client service code): create/join, realtime lobby updates, stale-color race recovery, host/guest ready, start removing unready player, refresh auto-rejoin, leave/session clearing, mobile layout (390px) without overflow, zero console errors. `tests/online.test.js` adds 13 unit tests with a fake Supabase client (45 tests total passing).
 
-## Phase 4 — Online game sync + resilience
+## Phase 4 — Online game sync + resilience (DONE)
 - `modes/online.js` wraps engine actions with optimistic-lock writes:
   `update game_state ... where room_id = code and updated_at = expected and current_turn = myId`; on 0 rows → refetch, re-apply intent if still valid, retry (bounded).
 - Subscribe to `game_state` and `players` changes via Supabase Realtime; on `SUBSCRIBED`, on `online` event, and on tab visibility change, refetch full state.
@@ -113,6 +113,13 @@ Track submission: `(START[color] + pos) % 52` for `pos 0..50`; safe squares `[0,
 - Turn timeout: 15s deadline; on expiry attempt CAS skip to next player; clear dice/extra-roll state.
 - Verify failure modes: host leaves (room persists, game continues), network drop/reconnect, mid-game refresh restores state, conflict retry.
 - **Gate:** multi-tab 2–4 player online games; forced stale-write conflict resolves; closing one tab auto-skips after threshold; refresh mid-game resumes.
+
+**Implemented (Phase 4):**
+- `src/online/game-sync.js`: `fetchGame` (game_state + players), `casUpdateGame` guarded by `room_id` + `updated_at` + `current_turn`, `heartbeat`, `markPlayerOffline` (explicit or conditional stale `last_seen < now - 60s`), and `subscribeGame` Realtime channel for `game_state` + `players`.
+- `src/modes/online.js`: maps DB rows ↔ engine state; optimistic `roll`/`move` intents retry only while still legal after refetch (bounded), derive UI events from remote state changes (rolls, moves/captures/home, voided triple-six, timeout/disconnect skips), 15s timeout auto-skip via CAS, 10s heartbeats, periodic offline scan, Realtime + poll/visibility/`online` refetch with stale-response guard so an in-flight refresh cannot roll the version back after our own CAS commit, reconnect statuses, and `leave()` marking the seat disconnected without deleting tokens.
+- `src/modes/local.js` emits `(state, event, prev)` for shared UI animation; `src/ui/game-ui.js` accepts an injected mode, supports online HUD (Room badge, Leave room, Live/Reconnecting/Offline pill, waiting states, remote animations, disabled controls when not your turn), and no local Play again in online mode. `src/main.js` boots/rejoins playing rooms directly into the online canvas game and loads game state when the host starts from the lobby. Old Phase 3 "Game started" staging screen removed.
+- No schema change was required for Phase 4.
+- Validation: `tests/online-mode.test.js` adds 13 tests (state mapping, CAS retry/drop on stale intents, remote event derivation, triple-six/capture/timeout/disconnected/heartbeat/leave/reconnect). Full suite: 59 tests passing. Multi-profile browser gate (2 players + a second host tab, mock Supabase backend + real client code): lobby → live online game, synced rolls/moves/extra turns, refresh mid-game restores state, stale-tab concurrent roll commits once and both tabs converge, 15s timeout auto-skip, stale/disconnected current player auto-skipped, host leaves mid-game (room/tokens persist, offline host turns auto-skip, guest continues), session clearing, zero console errors; `npm run build` passes.
 
 ## Phase 5 — Game lifecycle and polish
 - Win overlay with winner, **New game** (host resets `game_state` for current players) and **Leave room**.

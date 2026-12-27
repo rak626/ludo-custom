@@ -18,17 +18,25 @@ export function createFakeSupabase() {
   const db = {
     rooms: new Map(),
     players: new Map(),
+    gameState: new Map(),
     channels: [],
     rpcCalls: [],
     roomInsertFailures: 0,
     playerInsertFailures: [],
     failNext: null,
+    versionCounter: 0,
+  };
+  const nextVersion = () => {
+    db.versionCounter += 1;
+    return new Date(Date.UTC(2026, 0, 1, 0, 0, 0) + db.versionCounter * 1000).toISOString();
   };
 
   function execute(query) {
-    const { table, action, payload, eqs, selectMode } = query;
-    const rows = table === 'rooms' ? db.rooms : db.players;
-    const match = (row) => eqs.every(([col, val]) => row[col] === val);
+    const { table, action, payload, eqs, lts, selectMode } = query;
+    const rows = table === 'rooms' ? db.rooms
+      : table === 'players' ? db.players : db.gameState;
+    const match = (row) => eqs.every(([col, val]) => row[col] === val)
+      && lts.every(([col, val]) => row[col] != null && row[col] < val);
     if (db.failNext && db.failNext.table === table) {
       const err = db.failNext.error;
       db.failNext = null;
@@ -94,6 +102,17 @@ export function createFakeSupabase() {
       for (const [id, row] of [...rows.entries()]) if (match(row)) rows.delete(id);
       return { data: null, error: null };
     }
+    if (table === 'game_state' && action === 'update') {
+      const updated = [];
+      for (const row of rows.values()) {
+        if (!match(row)) continue;
+        const next = { ...row, ...payload, updated_at: nextVersion() };
+        rows.set(row.room_id, next);
+        updated.push({ ...next });
+      }
+      const single = selectMode === 'single' || selectMode === 'maybeSingle';
+      return { data: single ? (updated[0] || null) : updated, error: null };
+    }
     if (typeof selectMode === 'string') {
       const found = [...rows.values()].filter(match);
       if (selectMode === 'single' || selectMode === 'maybeSingle') {
@@ -104,13 +123,16 @@ export function createFakeSupabase() {
   }
 
   function from(table) {
-    const query = { table, action: 'select', payload: null, eqs: [], selectMode: 'many' };
+    const query = {
+      table, action: 'select', payload: null, eqs: [], lts: [], selectMode: 'many',
+    };
     const builder = {
       select() { return builder; },
       insert(payload) { query.action = 'insert'; query.payload = payload; return builder; },
       update(payload) { query.action = 'update'; query.payload = payload; return builder; },
       delete() { query.action = 'delete'; return builder; },
       eq(col, val) { query.eqs.push([col, val]); return builder; },
+      lt(col, val) { query.lts.push([col, val]); return builder; },
       maybeSingle() { query.selectMode = 'maybeSingle'; return builder; },
       single() { query.selectMode = 'single'; return builder; },
       then(resolve, reject) {
@@ -135,14 +157,16 @@ export function createFakeSupabase() {
     for (const p of all) if (!p.is_ready) db.players.delete(p.id);
     ready.forEach((p, i) => { p.turn_order = i; });
     const tokens = Object.fromEntries(ready.map((p) => [p.id, [-1, -1, -1, -1]]));
-    const state = {
+    const updatedAt = nextVersion();
+    const row = {
       room_id: room.id, current_turn: ready[0].id, phase: 'roll',
       dice: { rolls: [], extraRolls: 0, sixStreak: 0, lastRoll: null, turnSnapshot: { tokens } },
       tokens, winner: null, turn_deadline: '2026-01-01T00:00:15.000Z',
-      updated_at: '2026-01-01T00:00:00.000Z', players: ready,
+      updated_at: updatedAt,
     };
+    db.gameState.set(room.id, row);
     room.status = 'playing';
-    return { data: state, error: null };
+    return { data: { ...row, players: ready }, error: null };
   }
 
   function channel(name) {
@@ -163,10 +187,17 @@ export function createFakeSupabase() {
       channel,
       removeChannel(ch) { ch.removed = true; },
     },
-    emitRoomChange(code) {
+    emitTableChange(table, code) {
+      const filter = table === 'rooms' ? `id=eq.${code}` : `room_id=eq.${code}`;
       for (const ch of db.channels) {
-        for (const h of ch.handlers) if (h.filter?.filter === `id=eq.${code}`) h.cb();
+        if (ch.removed) continue;
+        for (const h of ch.handlers) {
+          if (h.filter?.table === table && h.filter?.filter === filter) h.cb();
+        }
       }
     },
+    emitRoomChange(code) { this.emitTableChange('rooms', code); },
+    emitGameChange(code) { this.emitTableChange('game_state', code); },
+    emitPlayersChange(code) { this.emitTableChange('players', code); },
   };
 }

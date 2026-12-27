@@ -9,8 +9,8 @@ export function createLocalMode(players, {
   const listeners = new Set();
   let state = createGame(players, { now: now() });
 
-  const emit = (event) => {
-    for (const fn of listeners) fn(state, event);
+  const emit = (event, prev) => {
+    for (const fn of listeners) fn(state, event, prev);
   };
 
   return {
@@ -25,29 +25,33 @@ export function createLocalMode(players, {
       return () => listeners.delete(fn);
     },
     roll() {
+      const prev = state;
       const value = rollDie(rng);
       const res = applyRoll(state, value, { now: now() });
       state = res.state;
-      emit(res.event);
+      emit(res.event, prev);
       return res;
     },
     move(tokenIndex) {
+      const prev = state;
       const res = applyMove(state, tokenIndex, { now: now() });
       state = res.state;
-      emit(res.event);
+      emit(res.event, prev);
       return res;
     },
     tick() {
       const t = now();
       if (!isTimedOut(state, t)) return null;
+      const prev = state;
       const res = skipTurn(state, { now: t, reason: 'timeout' });
       state = res.state;
-      emit(res.event);
+      emit(res.event, prev);
       return res;
     },
     reset() {
+      const prev = state;
       state = createGame(state.players, { now: now() });
-      emit({ type: 'reset' });
+      emit({ type: 'reset' }, prev);
       return state;
     },
   };
