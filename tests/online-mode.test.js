@@ -98,7 +98,7 @@ describe('state row mapping', () => {
     const afterNoMove = applyRoll(state, 4, { now: T0 }).state;
     expect(afterNoMove.current).toBe('b');
     const skipEv = deriveEvent(state, afterNoMove, { now: T0 });
-    expect(skipEv).toMatchObject({ type: 'skipped', skipped: 'a', next: 'b' });
+    expect(skipEv).toMatchObject({ type: 'skipped', skipped: 'a', next: 'b', reason: 'turn' });
 
     state = { ...state, tokens: { a: [10, -1, -1, -1], b: [10, -1, -1, -1] } };
     state.dice.turnSnapshot = { tokens: JSON.parse(JSON.stringify(state.tokens)) };
