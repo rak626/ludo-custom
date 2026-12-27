@@ -98,7 +98,7 @@ function handleLobbyPlaying({ code, playerId, info }) {
   const started = info.state || null;
   if (started && started.tokens && started.dice) {
     const players = info.players?.length ? info.players : (started.players || []);
-    enterOnlineGame({ code, playerId, row: started, players });
+    enterOnlineGame({ code, playerId, row: started, players, room: info.room || null });
     return;
   }
   loadOnlineGame(code, playerId);
@@ -116,7 +116,7 @@ function showBootScreen(message) {
     </section>`;
 }
 
-function enterOnlineGame({ code, playerId, row, players }) {
+function enterOnlineGame({ code, playerId, row, players, room = null }) {
   if (!gameSync) { showHome(); return; }
   resetScreen();
   const mode = createOnlineMode({
@@ -125,12 +125,20 @@ function enterOnlineGame({ code, playerId, row, players }) {
     playerId,
     initialRow: row,
     initialPlayers: players || [],
+    initialRoom: room,
   });
   const game = mountGame(root, {
     mode,
     onHome: () => {
       clearSession();
       showHome();
+    },
+    onRemoved: () => {
+      clearSession();
+      showHome({
+        notice: 'You were removed from the room when the host started a new game.',
+        noticeTone: 'error',
+      });
     },
     modeLabel: `Room ${code}`,
     homeLabel: '← Leave room',
@@ -146,14 +154,14 @@ async function loadOnlineGame(code, playerId) {
   resetScreen();
   showBootScreen('Loading the game…');
   try {
-    const { row, players } = await gameSync.fetchGame(code);
+    const { row, players, room } = await gameSync.fetchGame(code);
     if (token !== bootToken) return;
     if (!row || !players.some((p) => p.id === playerId)) {
       clearSession();
       showHome({ notice: 'That game is no longer available.', noticeTone: 'error' });
       return;
     }
-    enterOnlineGame({ code, playerId, row, players });
+    enterOnlineGame({ code, playerId, row, players, room });
   } catch (err) {
     if (token !== bootToken) return;
     showHome({
@@ -195,15 +203,17 @@ async function boot() {
       if (token !== bootToken) return;
       enterLobby(session.roomCode, session.playerId);
     } else if (room.status === 'playing') {
-      const { row, players: gamePlayers } = await gameSync.fetchGame(session.roomCode);
+      const {
+        row, players: gamePlayers, room: gameRoom,
+      } = await gameSync.fetchGame(session.roomCode);
       if (token !== bootToken) return;
-      if (!row) {
+      if (!row || !gamePlayers.some((p) => p.id === session.playerId)) {
         clearSession();
         showHome({ notice: 'Your previous game is no longer available.', noticeTone: 'error' });
         return;
       }
       enterOnlineGame({
-        code: session.roomCode, playerId: session.playerId, row, players: gamePlayers,
+        code: session.roomCode, playerId: session.playerId, row, players: gamePlayers, room: gameRoom,
       });
     } else {
       clearSession();

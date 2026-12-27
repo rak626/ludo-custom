@@ -59,6 +59,11 @@ export function deriveEvent(prev, next, { players = [], playersRows = [], now = 
   const sig = (s) => JSON.stringify([s.tokens, s.current, s.phase, s.dice, s.winner]);
   if (sig(prev) === sig(next)) return null;
 
+  // Host started a new game after a win: board, dice and turn were reset.
+  if (prev.phase === 'gameover' && next.phase === 'roll' && !next.winner) {
+    return { type: 'reset', reason: 'new-game', actor: null };
+  }
+
   // Third consecutive 6: turn voided, tokens restored, same player re-rolls.
   if (prev.phase === 'roll' && prev.dice.sixStreak === 2 && next.phase === 'roll'
     && next.current === prev.current && next.dice.rolls.length === 0
@@ -141,7 +146,7 @@ export function deriveEvent(prev, next, { players = [], playersRows = [], now = 
 }
 
 export function createOnlineMode({
-  sync, code, playerId, initialRow, initialPlayers = [],
+  sync, code, playerId, initialRow, initialPlayers = [], initialRoom = null,
   now = () => Date.now(), rng = Math.random,
   heartbeatMs = 10_000, offlineMs = 60_000, staleScanMs = 5_000, pollMs = 2_500,
   maxRetries = 4,
@@ -154,6 +159,8 @@ export function createOnlineMode({
     : Array.isArray(initialRow.players) ? [...initialRow.players] : [];
   let state = stateFromRow(initialRow, playersRows);
   let version = initialRow.updated_at || new Date(now()).toISOString();
+  let room = initialRoom;
+  let hostId = initialRoom?.host_id || null;
   let connection = 'connecting';
   let destroyed = false;
   let leaving = false;
@@ -167,6 +174,7 @@ export function createOnlineMode({
   let heartbeatTimer = null;
   let unsubscribe = null;
   let actionBusy = false;
+  let newGameBusy = false;
   let skipInFlight = false;
   let skipCooldownUntil = 0;
   let hbInFlight = false;
@@ -204,7 +212,7 @@ export function createOnlineMode({
     }
     refreshInFlight = (async () => {
       try {
-        const { row, players } = await sync.fetchGame(code);
+        const { row, players, room: roomRow } = await sync.fetchGame(code);
         if (destroyed) return null;
         if (!row) {
           setConnection('offline');
@@ -215,11 +223,25 @@ export function createOnlineMode({
         if (version && String(row.updated_at) < String(version)) {
           return { row, players: playersRows, state };
         }
+        // Seat removed (for example removed as disconnected by a host restart).
+        if (!leaving && players.length && !players.some((p) => p.id === playerId)) {
+          playersRows = players;
+          emit(state, {
+            type: 'removed', actor: null, remote: true, byMe: false,
+          }, state);
+          return { row, players, state };
+        }
+        const prevHost = hostId;
         playersRows = players;
+        if (roomRow) {
+          room = roomRow;
+          hostId = roomRow.host_id || null;
+        }
         setConnection('live');
         const prev = state;
         const next = stateFromRow(row, playersRows);
         const changed = row.updated_at !== version;
+        const hostChanged = hostId !== prevHost;
         version = row.updated_at;
         if (changed) {
           const event = deriveEvent(prev, next, {
@@ -227,8 +249,13 @@ export function createOnlineMode({
           });
           state = next;
           if (event) emit(next, { ...event, remote: true, byMe: false }, prev);
+        } else if (hostChanged) {
+          state = next;
+          emit(next, { type: 'host', actor: null, remote: true, byMe: false }, prev);
+        } else {
+          state = next;
         }
-        return { row, players: playersRows, state };
+        return { row, players: playersRows, room, state };
       } catch (err) {
         if (!destroyed) {
           setConnection('reconnecting');
@@ -466,6 +493,48 @@ export function createOnlineMode({
     cleanup();
   }
 
+  function connectedCount() {
+    const t = now();
+    return playersRows.filter((p) => !isStale(p, t)).length;
+  }
+
+  async function newGame() {
+    if (destroyed || leaving || newGameBusy || state.phase !== 'gameover') return null;
+    if (!hostId || hostId !== playerId) return null;
+    newGameBusy = true;
+    const prev = state;
+    try {
+      const result = await sync.restartGame(code, playerId);
+      if (destroyed) return null;
+      if (!result) throw new Error('Could not start a new game.');
+      const iso = new Date(now()).toISOString();
+      const rows = Array.isArray(result.players) && result.players.length
+        ? result.players.map((p) => ({
+            ...p,
+            is_connected: p.is_connected !== false,
+            last_seen: p.last_seen || iso,
+          }))
+        : playersRows;
+      playersRows = rows;
+      version = result.updated_at || iso;
+      const nextState = stateFromRow(result, rows);
+      state = nextState;
+      setConnection('live');
+      const event = {
+        type: 'reset', reason: 'new-game', actor: playerId, byMe: true, remote: false,
+      };
+      emit(nextState, event, prev);
+      return { state: nextState, event };
+    } catch (err) {
+      if (!destroyed) {
+        try { await refresh('new-game-error'); } catch { /* surfaced by caller */ }
+      }
+      throw err;
+    } finally {
+      newGameBusy = false;
+    }
+  }
+
   if (typeof window !== 'undefined') window.addEventListener('online', onOnline);
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
   unsubscribe = sync.subscribeGame(code, {
@@ -496,6 +565,10 @@ export function createOnlineMode({
     get players() { return state.players; },
     get connection() { return connection; },
     get version() { return version; },
+    get room() { return room; },
+    get hostId() { return hostId; },
+    isHost: () => !!hostId && hostId === playerId,
+    connectedCount,
     isMyTurn: canAct,
     subscribe(fn) {
       listeners.add(fn);
@@ -508,6 +581,7 @@ export function createOnlineMode({
     },
     roll,
     move,
+    newGame,
     tick,
     refresh: () => refresh('manual'),
     heartbeat,

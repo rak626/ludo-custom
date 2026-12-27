@@ -121,12 +121,21 @@ Track submission: `(START[color] + pos) % 52` for `pos 0..50`; safe squares `[0,
 - No schema change was required for Phase 4.
 - Validation: `tests/online-mode.test.js` adds 13 tests (state mapping, CAS retry/drop on stale intents, remote event derivation, triple-six/capture/timeout/disconnected/heartbeat/leave/reconnect). Full suite: 59 tests passing. Multi-profile browser gate (2 players + a second host tab, mock Supabase backend + real client code): lobby → live online game, synced rolls/moves/extra turns, refresh mid-game restores state, stale-tab concurrent roll commits once and both tabs converge, 15s timeout auto-skip, stale/disconnected current player auto-skipped, host leaves mid-game (room/tokens persist, offline host turns auto-skip, guest continues), session clearing, zero console errors; `npm run build` passes.
 
-## Phase 5 — Game lifecycle and polish
+## Phase 5 — Game lifecycle and polish (DONE)
 - Win overlay with winner, **New game** (host resets `game_state` for current players) and **Leave room**.
 - Leave behavior: remove from `players` in lobby; mid-game mark disconnected and auto-skip (tokens remain).
 - Error/toast states for Supabase failures, room not found, room full.
 - Responsive canvas scaling and basic mobile/touch hit-testing cleanup.
 - **Gate:** win → new game and leave flows work in local and online modes.
+
+**Implemented (Phase 5):**
+- Schema: `restart_room(p_room_id, p_host_id)` RPC (host-only, requires `playing` + game over, keeps only players connected with heartbeat within 60s, requires ≥2 remaining or rolls back, resets tokens/dice/turn order/deadline and returns state + full player rows) and `handle_host_disconnect` trigger promoting the earliest remaining connected player to host when the host marks `is_connected = false`. RLS/grants/publication unchanged; `restart_room` granted to `anon`. SQL validated twice for idempotency + transactional tests on local Postgres (`ludo_test`).
+- `src/online/rooms.js` (`restartRoom`, new error codes/messages), `src/online/game-sync.js` (`fetchGame` now also returns `room`, `restartGame` RPC, rooms Realtime handler), `src/modes/online.js` (`initialRoom`/`room`/`hostId`, `isHost`, `connectedCount`, `newGame()` with reset event, `removed` event when dropped from a new game, `host` event on promotion, remote `reset` detection, stale-refresh guard retained).
+- `src/ui/game-ui.js`: win overlay **New game** (host-only online; disabled with note when <2 connected; guest sees waiting note), `Leave room`, inline `win-error`, remote reset toast, host-promotion status, removed-player callback, join/action error toasts, cursor hover feedback, enlarged legal-target hit radius (`0.62 * CELL`) and token hit radius (`max(rPx + 8, 0.52 * CELL)`); local mode resets via same button. `src/render/tokens.js` updated hit test. `src/style.css` adds win note/error, toast, mobile win-action stack.
+- `src/main.js`: passes initial room info and handles removed-player notice + session clear.
+- Tests: extended fake Supabase (host promotion on disconnect, `restart_room` RPC); new `online-mode` tests for host new-game reset + remote reset event, rejection with <2 connected players, host promotion event, removed event and player cleanup; service/error mapping tests. Full suite: 64 tests passing.
+- Browser gate (mock Supabase backend + three real Chromium profiles): 3-player online win → overlay → host **New game** keeps all 3 and resets board; second win with one player marked offline/stale → **New game** removes that player (returned Home with notice, session cleared) and resets 2-player game; host leaves mid-game (session cleared, seat kept offline, remaining player promoted to host and gets turn via auto-skip); host with one connected player sees disabled **New game** and explanatory note; room-not-found join error; local win → New game regenerates board; mobile 390px token/target offset taps register and no overflow; zero console errors.
+- `npm run build` passes (65 modules, JS 285.7 kB, CSS 19.2 kB).
 
 ## Phase 6 — Validation and deploy
 - Run unit tests + manual smoke checklist: 2/3/4 players local and online, capture, block/stack, home exact count, triple six, extra-roll stacking, disconnect/timeout, reconnection.

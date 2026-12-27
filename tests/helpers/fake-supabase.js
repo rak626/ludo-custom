@@ -75,7 +75,22 @@ export function createFakeSupabase() {
     if (table === 'players' && action === 'update') {
       const updated = [];
       for (const row of rows.values()) {
-        if (match(row)) { Object.assign(row, payload); updated.push(row); }
+        if (match(row)) {
+          const wasConnected = row.is_connected !== false;
+          Object.assign(row, payload);
+          updated.push(row);
+          const room = db.rooms.get(row.room_id);
+          if (room && wasConnected && payload.is_connected === false && room.host_id === row.id) {
+            const next = [...rows.values()]
+              .filter((p) => p.room_id === row.room_id && p.id !== row.id && p.is_connected !== false)
+              .sort((a, b) => String(a.joined_at).localeCompare(String(b.joined_at))
+                || String(a.id).localeCompare(String(b.id)))[0];
+            if (next) {
+              room.host_id = next.id;
+              room.updated_at = nextVersion();
+            }
+          }
+        }
       }
       const single = selectMode === 'single' || selectMode === 'maybeSingle';
       return { data: single ? (updated[0] || null) : updated, error: null };
@@ -144,6 +159,37 @@ export function createFakeSupabase() {
 
   async function rpc(name, args) {
     db.rpcCalls.push({ name, args });
+    if (name === 'restart_room') {
+      const room = db.rooms.get(args.p_room_id);
+      if (!room) return { data: null, error: dbError('room_not_found') };
+      if (room.host_id !== args.p_host_id) return { data: null, error: dbError('not_host') };
+      if (room.status !== 'playing') return { data: null, error: dbError('room_not_playing') };
+      const row = db.gameState.get(room.id);
+      if (!row || !row.winner) return { data: null, error: dbError('game_not_over') };
+      const nowMs = db.nowMs ?? (Date.parse('2026-01-01T00:00:00.000Z') + 30_000);
+      const cutoff = new Date(nowMs - 60_000).toISOString();
+      const all = [...db.players.values()].filter((p) => p.room_id === room.id);
+      const kept = all.filter((p) => p.is_connected === true
+        && p.last_seen && p.last_seen > cutoff);
+      if (kept.length < 2) return { data: null, error: dbError('not_enough_connected') };
+      for (const p of all) if (!kept.includes(p)) db.players.delete(p.id);
+      kept.sort((a, b) => COLORS.indexOf(a.color) - COLORS.indexOf(b.color));
+      kept.forEach((p, i) => { p.turn_order = i; });
+      const tokens = Object.fromEntries(kept.map((p) => [p.id, [-1, -1, -1, -1]]));
+      const next = {
+        ...row,
+        current_turn: kept[0].id,
+        phase: 'roll',
+        dice: { rolls: [], extraRolls: 0, sixStreak: 0, lastRoll: null, turnSnapshot: { tokens } },
+        tokens,
+        winner: null,
+        turn_deadline: new Date(nowMs + 15_000).toISOString(),
+        updated_at: nextVersion(),
+      };
+      db.gameState.set(room.id, next);
+      room.status = 'playing';
+      return { data: { ...next, players: kept.map((p) => ({ ...p })) }, error: null };
+    }
     if (name !== 'start_room') return { data: null, error: dbError('unknown_rpc') };
     const room = db.rooms.get(args.p_room_id);
     if (!room) return { data: null, error: dbError('room_not_found') };

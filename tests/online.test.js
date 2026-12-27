@@ -46,6 +46,10 @@ describe('online helpers', () => {
     expect(friendlyError({ code: '23505', message: 'duplicate key ... "rooms_pkey"' }).code).toBe('CODE_TAKEN');
     expect(friendlyError(new TypeError('Failed to fetch')).code).toBe('NETWORK');
     expect(friendlyError({ message: 'not_enough_players' }).message).toMatch(/2 ready/);
+    expect(friendlyError({ message: 'not_enough_connected' }).code).toBe('NOT_ENOUGH_CONNECTED');
+    expect(friendlyError({ message: 'game_not_over' }).code).toBe('GAME_NOT_OVER');
+    expect(friendlyError({ message: 'room_not_playing' }).code).toBe('ROOM_NOT_PLAYING');
+    expect(friendlyError({ message: 'not_host' }).message).toMatch(/restart/);
   });
 });
 
@@ -178,5 +182,28 @@ describe('room subscription and fetch', () => {
     expect(changes).toBe(1);
     unsub();
     expect(ch.removed).toBe(true);
+  });
+});
+
+describe('restart room service', () => {
+  it('restarts a finished game for the host and maps failure codes', async () => {
+    const fake = createFakeSupabase();
+    let seq = 0;
+    const service = createRoomsService(fake.client, { storage: memoryStorage(), idFactory: () => `rp${++seq}` });
+    const host = await service.createRoom({ name: 'Host', color: 'Red' });
+    const guest = await service.joinRoom({ code: host.code, name: 'Guest', color: 'Green' });
+    await service.setReady(host.code, host.playerId, true);
+    await service.setReady(host.code, guest.playerId, true);
+    await service.startRoom(host.code, host.playerId);
+    await expect(service.restartRoom(host.code, host.playerId)).rejects.toMatchObject({ code: 'GAME_NOT_OVER' });
+    const state = fake.db.gameState.get(host.code);
+    state.phase = 'gameover';
+    state.winner = host.playerId;
+    await expect(service.restartRoom(host.code, guest.playerId)).rejects.toMatchObject({ code: 'NOT_HOST' });
+    const restarted = await service.restartRoom(host.code, host.playerId);
+    expect(restarted.phase).toBe('roll');
+    expect(restarted.winner).toBeNull();
+    expect(restarted.players.map((p) => p.color)).toEqual(['Red', 'Green']);
+    expect(restarted.tokens[host.playerId]).toEqual([-1, -1, -1, -1]);
   });
 });

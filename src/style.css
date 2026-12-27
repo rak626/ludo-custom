@@ -699,3 +699,20 @@ button { -webkit-tap-highlight-color: transparent; }
   .color-picker { grid-template-columns: 1fr; }
   .lobby-ready-row { flex-direction: column; }
 }
+
+.win-note { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.win-note[hidden], .win-error[hidden], .toast[hidden] { display: none; }
+.win-error { margin: 8px 0 0; font-size: 12.5px; font-weight: 700; color: #fca5a5; line-height: 1.4; }
+.win-error:empty { display: none; }
+.toast {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+  z-index: 50; max-width: min(92vw, 460px); padding: 11px 16px; border-radius: 12px;
+  background: #020617; color: #fef3c7; border: 1px solid rgba(245, 158, 11, 0.55);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45); font-size: 13px; font-weight: 600; text-align: center;
+  animation: toast-in 180ms ease-out;
+}
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (max-width: 560px) {
+  .win-actions { grid-template-columns: 1fr; }
+  .toast { bottom: 14px; }
+}

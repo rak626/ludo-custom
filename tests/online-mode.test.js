@@ -415,3 +415,101 @@ describe('online timers, presence and resilience', () => {
     expect(events.map((e) => e.type)).toEqual(['move']);
   });
 });
+
+describe('lifecycle: new game, host migration and removal', () => {
+  it('host starts a new game after a win and remote clients receive a reset event', async () => {
+    const g = await setupGame();
+    const [p1, p2] = g.pids;
+    g.setTokens({ [p1]: [56, 56, 56, 55], [p2]: [-1, -1, -1, -1] });
+    const red = await g.mode(p1, { rng: () => 0 });
+    const green = await g.mode(p2);
+    await red.roll();
+    await red.move(3);
+    expect(red.state.phase).toBe('gameover');
+    expect(red.state.winner).toBe(p1);
+    expect(red.isHost()).toBe(true);
+    expect(green.isHost()).toBe(false);
+    await green.refresh();
+    expect(green.state.phase).toBe('gameover');
+
+    const redEvents = [];
+    const greenEvents = [];
+    red.subscribe((s, ev) => redEvents.push(ev));
+    green.subscribe((s, ev) => greenEvents.push(ev));
+    await expect(green.newGame()).resolves.toBeNull();
+
+    const res = await red.newGame();
+    expect(res.event).toMatchObject({ type: 'reset', reason: 'new-game', actor: p1, byMe: true });
+    expect(res.state.phase).toBe('roll');
+    expect(res.state.winner).toBeNull();
+    expect(res.state.current).toBe(p1);
+    expect(res.state.tokens[p1]).toEqual([-1, -1, -1, -1]);
+    expect(res.state.tokens[p2]).toEqual([-1, -1, -1, -1]);
+    expect(g.row().phase).toBe('roll');
+    expect(g.row().winner).toBeNull();
+
+    await green.refresh();
+    expect(green.state.phase).toBe('roll');
+    expect(green.state.tokens[p1]).toEqual([-1, -1, -1, -1]);
+    expect(greenEvents.at(-1)).toMatchObject({ type: 'reset', reason: 'new-game', remote: true });
+    expect(redEvents.map((e) => e.type)).toEqual(['reset']);
+  });
+
+  it('rejects new game with too few connected players and keeps the finished game', async () => {
+    const g = await setupGame();
+    const [p1, p2] = g.pids;
+    g.setTokens({ [p1]: [56, 56, 56, 55], [p2]: [-1, -1, -1, -1] });
+    const red = await g.mode(p1, { rng: () => 0 });
+    const green = await g.mode(p2);
+    await red.roll();
+    await red.move(3);
+    await g.sync.markPlayerOffline(g.code, p2, { explicit: true });
+    await red.refresh();
+    expect(red.connectedCount()).toBe(1);
+    await expect(red.newGame()).rejects.toThrow(/2 connected players/i);
+    expect(g.row().phase).toBe('gameover');
+    expect(g.row().winner).toBe(p1);
+    expect(g.fake.db.players.has(p2)).toBe(true);
+    expect(green.connection).toBeTruthy();
+  });
+
+  it('promotes a new host when the host leaves and notifies the remaining player', async () => {
+    const g = await setupGame();
+    const [p1, p2] = g.pids;
+    const red = await g.mode(p1);
+    const green = await g.mode(p2);
+    const events = [];
+    green.subscribe((s, ev) => events.push(ev));
+    await red.leave();
+    await green.refresh();
+    expect(g.fake.db.rooms.get(g.code).host_id).toBe(p2);
+    expect(green.isHost()).toBe(true);
+    expect(events.some((e) => e.type === 'host')).toBe(true);
+  });
+
+  it('emits removed when the player is dropped by the host starting a new game', async () => {
+    const g = await setupGame(['Red', 'Green', 'Yellow']);
+    const [p1, p2, p3] = g.pids;
+    g.setTokens({ [p1]: [56, 56, 56, 55], [p2]: [-1, -1, -1, -1], [p3]: [-1, -1, -1, -1] });
+    const red = await g.mode(p1, { rng: () => 0 });
+    const green = await g.mode(p2);
+    const yellow = await g.mode(p3);
+    await red.roll();
+    await red.move(3);
+    await g.sync.markPlayerOffline(g.code, p3, { explicit: true });
+    await yellow.refresh();
+    await red.refresh();
+    expect(red.connectedCount()).toBe(2);
+    await red.newGame();
+    const events = [];
+    yellow.subscribe((s, ev) => events.push(ev));
+    await yellow.refresh();
+    expect(events.at(-1)).toMatchObject({ type: 'removed', remote: true });
+    expect(g.fake.db.players.has(p3)).toBe(false);
+    expect(g.fake.db.players.has(p1)).toBe(true);
+    expect(g.fake.db.players.has(p2)).toBe(true);
+    expect(g.fake.db.gameState.get(g.code).tokens[p3]).toBeUndefined();
+    await green.refresh();
+    expect(green.state.phase).toBe('roll');
+  });
+});

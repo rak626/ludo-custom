@@ -24,6 +24,7 @@ export function mountGame(root, {
   players,
   mode: suppliedMode,
   onHome,
+  onRemoved = null,
   modeLabel = 'Local hot-seat',
   homeLabel = '← Home',
   allowPlayAgain = true,
@@ -43,6 +44,7 @@ export function mountGame(root, {
   let leaving = false;
   let unsubMode = null;
   let unsubStatus = null;
+  let toastTimer = null;
 
   root.innerHTML = `
     <section class="screen game-screen">
@@ -57,8 +59,10 @@ export function mountGame(root, {
                 <p class="eyebrow">Game over</p>
                 <h2 id="win-title"></h2>
                 <p class="muted" id="win-sub">All four tokens are home.</p>
+                <p class="win-note" id="win-note" hidden></p>
+                <p class="win-error" id="win-error" role="alert"></p>
                 <div class="win-actions">
-                  <button class="btn btn-primary" id="play-again" type="button">Play again</button>
+                  <button class="btn btn-primary" id="play-again" type="button">New game</button>
                   <button class="btn btn-ghost" id="win-home" type="button">Home</button>
                 </div>
               </div>
@@ -101,6 +105,7 @@ export function mountGame(root, {
           </div>
         </aside>
       </div>
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </section>`;
 
   const canvas = root.querySelector('#ludo-canvas');
@@ -109,6 +114,9 @@ export function mountGame(root, {
   const winBadge = root.querySelector('#win-badge');
   const winTitle = root.querySelector('#win-title');
   const winSub = root.querySelector('#win-sub');
+  const winNote = root.querySelector('#win-note');
+  const winError = root.querySelector('#win-error');
+  const toastEl = root.querySelector('#toast');
   const playerCardsEl = root.querySelector('#player-cards');
   const turnEyebrow = root.querySelector('#turn-eyebrow');
   const turnTitle = root.querySelector('#turn-title');
@@ -122,7 +130,7 @@ export function mountGame(root, {
   const winHomeBtn = root.querySelector('#win-home');
   const connPill = root.querySelector('#game-conn');
   const connText = root.querySelector('#game-conn-text');
-  if (!allowPlayAgain) playAgainBtn.hidden = true;
+  playAgainBtn.textContent = 'New game';
   winHomeBtn.textContent = allowPlayAgain ? 'Home' : 'Leave room';
   rollBtn.setAttribute('aria-label', 'Roll dice');
 
@@ -217,11 +225,54 @@ export function mountGame(root, {
         : state.phase === 'move'
           ? 'Choose a token'
           : 'Roll dice';
+    if (!overlay.hidden) refreshWinControls(state);
     updateTimer();
+  }
+
+  function showToast(message) {
+    if (!message || !toastEl) return;
+    clearTimeout(toastTimer);
+    toastEl.hidden = true;
+    void toastEl.offsetWidth;
+    toastEl.textContent = message;
+    toastEl.hidden = false;
+    toastTimer = setTimeout(() => {
+      toastEl.hidden = true;
+      toastTimer = null;
+    }, 3200);
   }
 
   function hideWinOverlay() {
     overlay.hidden = true;
+    winError.textContent = '';
+    winNote.hidden = true;
+  }
+
+  function refreshWinControls(state = mode.state) {
+    if (!online) {
+      winNote.hidden = true;
+      winNote.textContent = '';
+      playAgainBtn.hidden = false;
+      playAgainBtn.disabled = busy || leaving;
+      playAgainBtn.textContent = busy ? 'Starting…' : 'New game';
+      return;
+    }
+    const hostPlayer = state.players.find((p) => p.id === mode.hostId);
+    if (!mode.isHost?.()) {
+      playAgainBtn.hidden = true;
+      winNote.hidden = false;
+      winNote.textContent = hostPlayer
+        ? `Waiting for ${hostPlayer.name} to start a new game.`
+        : 'Waiting for the host to start a new game.';
+      return;
+    }
+    playAgainBtn.hidden = false;
+    const connected = mode.connectedCount ? mode.connectedCount() : state.players.length;
+    const enough = connected >= 2;
+    playAgainBtn.disabled = !enough || busy || leaving;
+    playAgainBtn.textContent = busy ? 'Starting…' : 'New game';
+    winNote.hidden = enough;
+    winNote.textContent = enough ? '' : 'At least 2 connected players are needed for a new game.';
   }
 
   function showWinOverlay(state) {
@@ -231,7 +282,11 @@ export function mountGame(root, {
     winBadge.textContent = winner.color[0];
     winTitle.textContent = `${winner.name} wins!`;
     winSub.textContent = `All four ${winner.color.toLowerCase()} tokens are home.`;
+    winError.textContent = '';
     overlay.hidden = false;
+    refreshWinControls(state);
+    const target = !playAgainBtn.hidden && !playAgainBtn.disabled ? playAgainBtn : winHomeBtn;
+    target?.focus?.();
   }
 
   function renderCanvas(state, overrides) {
@@ -388,6 +443,18 @@ export function mountGame(root, {
     selectedKey = null;
     const actorId = ev.actor || prev?.current || nextState.current;
     const actor = nextState.players.find((p) => p.id === actorId);
+    if (ev.type === 'removed') {
+      cleanup();
+      if (typeof onRemoved === 'function') onRemoved();
+      else onHome?.();
+      return;
+    }
+    if (ev.type === 'host') {
+      if (mode.isHost?.()) statusMsg = 'You are now the host.';
+      drawScene(performance.now());
+      updateHud();
+      return;
+    }
     if (ev.type === 'moved' || ev.type === 'win') {
       onMoveEvent(nextState, ev, prev);
       return;
@@ -442,6 +509,7 @@ export function mountGame(root, {
       statusMsg = null;
       lastShownRoll = null;
       busy = false;
+      if (ev.remote) showToast('The host started a new game.');
       drawScene(performance.now());
       updateHud();
       rollBtn.focus();
@@ -470,6 +538,7 @@ export function mountGame(root, {
       if (pending && typeof pending.then === 'function') await pending;
     } catch (err) {
       statusMsg = err?.message || 'Could not roll the dice. Please try again.';
+      showToast(statusMsg);
     } finally {
       busy = false;
       updateHud();
@@ -488,20 +557,42 @@ export function mountGame(root, {
       if (pending && typeof pending.then === 'function') await pending;
     } catch (err) {
       statusMsg = err?.message || 'That move could not be played. Please try again.';
+      showToast(statusMsg);
     } finally {
       busy = false;
       updateHud();
     }
   }
+  function canvasPoint(e) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return [
+      ((e.clientX - rect.left) / rect.width) * BOARD_PX,
+      ((e.clientY - rect.top) / rect.height) * BOARD_PX,
+    ];
+  }
+
+  function findTarget(x, y) {
+    let best = null;
+    let bestDist = CELL * 0.62;
+    for (const t of targets) {
+      const dist = Math.hypot(x - t.x * CELL, y - t.y * CELL);
+      if (dist <= bestDist) {
+        best = t;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
   function handleCanvasClick(e) {
     if (destroyed || anim || busy || leaving) return;
     const state = mode.state;
     if (state.phase !== 'move') return;
     if (mode.isMyTurn && !mode.isMyTurn()) return;
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const x = ((e.clientX - rect.left) / rect.width) * BOARD_PX;
-    const y = ((e.clientY - rect.top) / rect.height) * BOARD_PX;
+    const point = canvasPoint(e);
+    if (!point) return;
+    const [x, y] = point;
     const legal = legalMoves(state, state.current, state.dice.lastRoll);
 
     const hit = hitTestToken(views, x, y);
@@ -512,10 +603,28 @@ export function mountGame(root, {
         return;
       }
     }
-    const target = targets.find(
-      (t) => Math.hypot(x - t.x * CELL, y - t.y * CELL) <= CELL * 0.48,
-    );
+    const target = findTarget(x, y);
     if (target) executeMove(target.move);
+  }
+
+  function handlePointerMove(e) {
+    if (destroyed || anim || busy || leaving) {
+      canvas.style.cursor = '';
+      return;
+    }
+    const state = mode.state;
+    if (state.phase !== 'move' || (mode.isMyTurn && !mode.isMyTurn())) {
+      canvas.style.cursor = '';
+      return;
+    }
+    const point = canvasPoint(e);
+    if (!point) return;
+    const [x, y] = point;
+    const hit = hitTestToken(views, x, y);
+    const legal = legalMoves(state, state.current, state.dice.lastRoll);
+    const onToken = hit && hit.pid === state.current
+      && legal.some((m) => m.token === hit.index);
+    canvas.style.cursor = onToken || findTarget(x, y) ? 'pointer' : '';
   }
 
   function handleTick() {
@@ -531,9 +640,34 @@ export function mountGame(root, {
     updateTimer();
   }
 
-  function handlePlayAgain() {
-    if (!allowPlayAgain || destroyed || busy || leaving) return;
-    mode.reset();
+  async function handleNewGame() {
+    if (destroyed || busy || leaving) return;
+    if (allowPlayAgain) {
+      mode.reset();
+      return;
+    }
+    if (!online || typeof mode.newGame !== 'function' || !mode.isHost?.()) return;
+    const connected = mode.connectedCount ? mode.connectedCount() : mode.state.players.length;
+    winError.textContent = '';
+    if (connected < 2) {
+      winError.textContent = 'At least 2 connected players are needed for a new game.';
+      refreshWinControls();
+      return;
+    }
+    busy = true;
+    refreshWinControls();
+    try {
+      await mode.newGame();
+    } catch (err) {
+      winError.textContent = err?.message || 'Could not start a new game. Please try again.';
+      showToast(winError.textContent);
+    } finally {
+      busy = false;
+      if (!destroyed) {
+        updateHud();
+        if (!overlay.hidden) refreshWinControls();
+      }
+    }
   }
 
   function updateConnection(conn) {
@@ -549,16 +683,19 @@ export function mountGame(root, {
     destroyed = true;
     stopAnimationFrame();
     clearInterval(timerId);
+    clearTimeout(toastTimer);
+    toastTimer = null;
     try { unsubMode?.(); } catch { /* ignore */ }
     try { unsubStatus?.(); } catch { /* ignore */ }
     unsubMode = null;
     unsubStatus = null;
     try { mode.cleanup?.(); } catch { /* ignore */ }
     canvas.removeEventListener('click', handleCanvasClick);
+    canvas.removeEventListener('pointermove', handlePointerMove);
     rollBtn.removeEventListener('click', handleRoll);
     root.querySelector('#leave-btn').removeEventListener('click', leave);
     root.querySelector('#win-home').removeEventListener('click', leave);
-    root.querySelector('#play-again').removeEventListener('click', handlePlayAgain);
+    root.querySelector('#play-again').removeEventListener('click', handleNewGame);
   }
 
   async function leave() {
@@ -572,9 +709,10 @@ export function mountGame(root, {
 
   rollBtn.addEventListener('click', handleRoll);
   canvas.addEventListener('click', handleCanvasClick);
+  canvas.addEventListener('pointermove', handlePointerMove);
   root.querySelector('#leave-btn').addEventListener('click', leave);
   root.querySelector('#win-home').addEventListener('click', leave);
-  root.querySelector('#play-again').addEventListener('click', handlePlayAgain);
+  root.querySelector('#play-again').addEventListener('click', handleNewGame);
 
   if (typeof mode.subscribe === 'function') unsubMode = mode.subscribe(onModeEvent);
   if (online && typeof mode.subscribeStatus === 'function') {

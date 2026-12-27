@@ -8,9 +8,12 @@ const MESSAGES = {
   ROOM_NOT_FOUND: 'Room not found. Check the code and try again.',
   ROOM_FULL: 'This room is full (4 players max).',
   ROOM_STARTED: 'That game has already started.',
-  NOT_HOST: 'Only the host can start the game.',
+  NOT_HOST: 'Only the host can start or restart the game.',
   HOST_NOT_READY: 'Ready up before starting the game.',
   NOT_ENOUGH_PLAYERS: 'At least 2 ready players are needed to start.',
+  NOT_ENOUGH_CONNECTED: 'At least 2 connected players are needed for a new game.',
+  GAME_NOT_OVER: 'The current game is still in progress.',
+  ROOM_NOT_PLAYING: 'This room is not in an active game.',
   COLOR_TAKEN: 'That color was just taken. Pick another.',
   CODE_TAKEN: 'Could not allocate a room code. Please try again.',
   SESSION_INVALID: 'You are no longer in this room.',
@@ -37,6 +40,9 @@ export function friendlyError(error) {
     not_host: 'NOT_HOST',
     host_not_ready: 'HOST_NOT_READY',
     not_enough_players: 'NOT_ENOUGH_PLAYERS',
+    not_enough_connected: 'NOT_ENOUGH_CONNECTED',
+    game_not_over: 'GAME_NOT_OVER',
+    room_not_playing: 'ROOM_NOT_PLAYING',
   };
   if (known[raw]) return makeError(known[raw]);
   if (/failed to fetch|networkerror|load failed|fetch failed|timed? ?out|websocket/i.test(raw)) {
@@ -179,6 +185,15 @@ export function createRoomsService(client, { now = () => new Date(), storage, id
     return data;
   }
 
+  async function restartRoom(code, playerId) {
+    const normalized = normalizeRoomCode(code);
+    const { data, error } = await client.rpc('restart_room', {
+      p_room_id: normalized, p_host_id: playerId,
+    });
+    if (error) throw friendlyError(error);
+    return data;
+  }
+
   function subscribeRoom(code, { onChange, onStatus } = {}) {
     const normalized = normalizeRoomCode(code);
     const channel = client.channel(`room:${normalized}`)
@@ -192,7 +207,7 @@ export function createRoomsService(client, { now = () => new Date(), storage, id
   }
 
   return {
-    fetchRoom, createRoom, joinRoom, setReady, touchPlayer, leaveRoom, startRoom, subscribeRoom,
+    fetchRoom, createRoom, joinRoom, setReady, touchPlayer, leaveRoom, startRoom, restartRoom, subscribeRoom,
     loadSession: () => loadSession(storage),
     clearSession: () => clearSession(storage),
   };

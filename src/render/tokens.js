@@ -127,7 +127,7 @@ export function hitTestToken(views, px, py) {
     const dx = px - v.x * CELL;
     const dy = py - v.y * CELL;
     const dist = Math.hypot(dx, dy);
-    if (dist <= v.rPx + 5 && dist < bestDist) {
+    if (dist <= Math.max(v.rPx + 8, CELL * 0.52) && dist < bestDist) {
       best = v;
       bestDist = dist;
     }

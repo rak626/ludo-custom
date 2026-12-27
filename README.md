@@ -33,7 +33,7 @@ npm run dev
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Open **SQL Editor** and run the contents of [`supabase/schema.sql`](supabase/schema.sql). The script is idempotent — re-run it whenever it changes. It creates/migrates `rooms`, `players`, and `game_state`, adds constraints, triggers, the `start_room` RPC, permissive `anon` RLS policies, and adds the tables to the `supabase_realtime` publication. If you ran the old prototype schema, clear out any stale test rows before testing online rooms.
+2. Open **SQL Editor** and run the contents of [`supabase/schema.sql`](supabase/schema.sql). The script is idempotent — re-run it whenever it changes. It creates/migrates `rooms`, `players`, and `game_state`, adds constraints, triggers (including host promotion when the host disconnects), the `start_room` and `restart_room` RPCs, permissive `anon` RLS policies, and adds the tables to the `supabase_realtime` publication. If you ran the old prototype schema, clear out any stale test rows before testing online rooms.
 3. Ensure `.env` has the project URL and anon key. Without them, the app disables online mode and only local play is available.
 
 > **Security note:** online rooms use the room code as a shared secret with permissive `anon` policies (casual play only, no accounts). Do not store sensitive data in this project.
@@ -48,7 +48,9 @@ npm run dev
 - Game updates arrive over Supabase Realtime for `game_state` and `players`, with periodic polling + refetch on reconnect, tab visibility, and browser `online` as fallbacks.
 - Each decision (roll or move) has a 15s deadline; any client observing expiry attempts a CAS skip to the next player. A client whose turn expires while offline/disconnected is skipped by the others.
 - Clients heartbeat `players.last_seen` every 10s. A player whose heartbeat is older than 60s (or explicitly marked offline) is marked disconnected and their turns auto-skip; tokens and the seat stay in place so a refresh/reconnect can resume.
-- Leaving mid-game keeps the room and the player's tokens but marks the seat disconnected; the room and remaining players continue. The in-game pill shows Live / Reconnecting / Offline.
+- Leaving mid-game keeps the room and the player's tokens but marks the seat disconnected; the room and remaining players continue. If the host leaves, the earliest-joined connected player is promoted to host. The in-game pill shows Live / Reconnecting / Offline.
+- After a win, the host can press **New game**: `restart_room` resets tokens, dice, turn order, and deadline for players who are still connected (heartbeat within 60s). Disconnected/stale seats are removed (and return to Home with a notice). At least 2 connected players are required; otherwise the button stays disabled with a note and the server rejects the call.
+- Local and online win overlays show **New game** and **Leave room**; errors surface inline in the overlay and as a toast. Touch targets on the canvas and legal destinations are enlarged on small screens.
 
 ## Scripts
 
@@ -73,7 +75,7 @@ src/
   modes/online.js       # online mode adapter: CAS actions, sync, heartbeat, auto-skip
   online/session.js     # localStorage player session
   online/rooms.js       # rooms/players service over Supabase
-  online/game-sync.js   # game_state/players queries, CAS, presence, realtime channel
+  online/game-sync.js   # game_state/players/rooms queries, CAS, presence, restart RPC, realtime channel
   ui/lobby.js           # home + local setup screens
   ui/online-lobby.js    # create/join/lobby screens
   ui/game-ui.js         # game HUD controller
@@ -87,7 +89,8 @@ Current status:
 - **Local hot-seat mode** (2–4 players) is fully playable on the canvas board.
 - **Online lobby** (Phase 3) is implemented: create/join room, color race handling, ready toggle, host start with ≥2 ready, realtime player list, and session persistence/auto-rejoin.
 - **Online gameplay** (Phase 4) is implemented: live board sync over `game_state`, optimistic locking + conflict retry, Realtime with poll/visibility fallback, 15s timeout auto-skip, 10s heartbeats, stale/disconnected auto-skip, mid-game refresh/rejoin, and host-leave persistence. Connection status is shown in-game.
-- **Lifecycle/polish** (Phase 5) is next: online New game/rematch and leave flows, error/toast polish, and mobile hit-testing cleanup.
+- **Game lifecycle and polish** (Phase 5) is implemented: host-only online **New game** after a win (keeps connected players, removes stale seats, requires ≥2 connected), host promotion on host leave, local new-game reset, win overlay notes/errors/toasts, responsive win actions, and enlarged touch hit areas for tokens and legal targets.
+- **Validation and deploy** (Phase 6) is next: full smoke checklist, Vercel preview/deploy, and live Supabase verification.
 
 ## Deploy to Vercel
 

@@ -10,13 +10,27 @@ export function createGameSync(client, { now = () => new Date() } = {}) {
   };
 
   async function fetchGame(code) {
-    const [stateRes, playersRes] = await Promise.all([
+    const [stateRes, playersRes, roomRes] = await Promise.all([
       client.from('game_state').select('*').eq('room_id', code).maybeSingle(),
       client.from('players').select('*').eq('room_id', code),
+      client.from('rooms').select('*').eq('id', code).maybeSingle(),
     ]);
     if (stateRes.error) throw friendlyError(stateRes.error);
     if (playersRes.error) throw friendlyError(playersRes.error);
-    return { row: stateRes.data || null, players: playersRes.data || [] };
+    if (roomRes.error) throw friendlyError(roomRes.error);
+    return {
+      row: stateRes.data || null,
+      players: playersRes.data || [],
+      room: roomRes.data || null,
+    };
+  }
+
+  async function restartGame(code, playerId) {
+    const { data, error } = await client.rpc('restart_room', {
+      p_room_id: code, p_host_id: playerId,
+    });
+    if (error) throw friendlyError(error);
+    return data;
   }
 
   async function casUpdateGame(code, { expectedVersion, expectedCurrent, patch }) {
@@ -69,11 +83,16 @@ export function createGameSync(client, { now = () => new Date() } = {}) {
       .on('postgres_changes', {
         event: '*', schema: 'public', table: 'players', filter: `room_id=eq.${code}`,
       }, () => onChange?.('players'))
+      .on('postgres_changes', {
+        event: '*', schema: 'public', table: 'rooms', filter: `id=eq.${code}`,
+      }, () => onChange?.('room'))
       .subscribe((status) => onStatus?.(status));
     return () => {
       try { client.removeChannel(channel); } catch { /* ignore */ }
     };
   }
 
-  return { fetchGame, casUpdateGame, heartbeat, markPlayerOffline, subscribeGame };
+  return {
+    fetchGame, casUpdateGame, restartGame, heartbeat, markPlayerOffline, subscribeGame,
+  };
 }
