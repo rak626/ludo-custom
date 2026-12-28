@@ -33,7 +33,7 @@ npm run dev
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Open **SQL Editor** and run the contents of [`supabase/schema.sql`](supabase/schema.sql). The script is idempotent — re-run it whenever it changes. It creates/migrates `rooms`, `players`, and `game_state`, adds constraints, triggers (including host promotion when the host disconnects), the `start_room` and `restart_room` RPCs, permissive `anon` RLS policies, and adds the tables to the `supabase_realtime` publication. If you ran the old prototype schema, clear out any stale test rows before testing online rooms.
+2. Open **SQL Editor** and run the contents of [`supabase/schema.sql`](supabase/schema.sql). The script is idempotent — re-run it whenever it changes. It creates/migrates `rooms`, `players`, and `game_state`, adds constraints, triggers (including host promotion when the host disconnects), the `start_room` and `restart_room` RPCs, permissive `anon` RLS policies, and adds the tables to the `supabase_realtime` publication. If you ran the old prototype schema, clear out any stale test rows before testing online rooms. If you are upgrading an existing project to the default-ready lobby, re-run the script once more to pick up the new `is_ready` default and simplified `start_room` (new clients still work with the previous `start_room` because they explicitly insert `is_ready = true`).
 3. Ensure `.env` has the project URL and anon key. Without them, the app disables online mode and only local play is available.
 
 > **Security note:** online rooms use the room code as a shared secret with permissive `anon` policies (casual play only, no accounts). Do not store sensitive data in this project.
