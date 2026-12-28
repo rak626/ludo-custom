@@ -318,6 +318,7 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
   let leaving = false;
   let refreshSeq = 0;
   let refreshTimer = null;
+  let pollTimer = null;
   let copyTimer = null;
   let errorMsg = '';
   let errorKind = '';
@@ -472,6 +473,7 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
     cleaned = true;
     stopped = true;
     clearTimeout(refreshTimer);
+    clearInterval(pollTimer);
     clearTimeout(copyTimer);
     if (unsubscribe) {
       try { unsubscribe(); } catch { /* ignore */ }
@@ -646,6 +648,10 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
     },
   });
   refresh();
+  // Polling fallback: Realtime can miss an event during initial socket setup.
+  pollTimer = setInterval(() => {
+    if (!stopped && document.visibilityState === 'visible' && !starting && !leaving) refresh();
+  }, 3000);
 
   return { cleanup };
 }

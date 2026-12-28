@@ -43,7 +43,7 @@ npm run dev
 - Colors and turn order follow Red → Green → Yellow → Blue among joined players.
 - Host can start only when the host is ready and at least **2 players are ready**. Unready players are removed on start and return to Home with a notice.
 - `{ playerId, roomCode }` is saved in localStorage; reloading the page validates the session and rejoins the lobby (or the started room).
-- Live lobby updates use Supabase Realtime; the client also refetches on reconnects and tab visibility changes.
+- Live lobby updates use Supabase Realtime; the client also refetches on reconnects, tab visibility changes, and a 3s polling fallback (protects against events missed during initial socket setup).
 - Started rooms open the live canvas board. Every roll/move/skip is an optimistic-lock write to `game_state` guarded by `updated_at` + `current_turn`; stale tabs refresh, re-check the intent, and only retry if it is still legal.
 - Game updates arrive over Supabase Realtime for `game_state` and `players`, with periodic polling + refetch on reconnect, tab visibility, and browser `online` as fallbacks.
 - Each decision (roll or move) has a 15s deadline; any client observing expiry attempts a CAS skip to the next player. A client whose turn expires while offline/disconnected is skipped by the others.
@@ -90,7 +90,7 @@ Current status:
 - **Online lobby** (Phase 3) is implemented: create/join room, color race handling, ready toggle, host start with ≥2 ready, realtime player list, and session persistence/auto-rejoin.
 - **Online gameplay** (Phase 4) is implemented: live board sync over `game_state`, optimistic locking + conflict retry, Realtime with poll/visibility fallback, 15s timeout auto-skip, 10s heartbeats, stale/disconnected auto-skip, mid-game refresh/rejoin, and host-leave persistence. Connection status is shown in-game.
 - **Game lifecycle and polish** (Phase 5) is implemented: host-only online **New game** after a win (keeps connected players, removes stale seats, requires ≥2 connected), host promotion on host leave, local new-game reset, win overlay notes/errors/toasts, responsive win actions, and enlarged touch hit areas for tokens and legal targets.
-- **Validation** (Phase 6): unit tests (64), production-preview local smoke, and multi-browser online smoke against a mock realtime backend all pass. Live Vercel preview + hosted Supabase verification is pending until the latest `supabase/schema.sql` is applied to the hosted project and a deploy is authorized.
+- **Validation** (Phase 6): unit tests (64), production-preview local smoke, multi-browser online smoke against the mock backend, and a live two-browser end-to-end run against the hosted Supabase project all pass. Only the Vercel preview deployment check remains (needs a deployed URL/repo remote).
 
 ## Smoke validation (Phase 6)
 
@@ -101,7 +101,8 @@ Current status:
 | Online lobby + gameplay 2/3/4 players, turn-gated controls, HUD sync | Multi-profile Chromium + mock Supabase backend | Passed |
 | Stale-write conflict, refresh resume, 15s timeout skip, stale/disconnected auto-skip, host leave, host New game, removed stale seats | Unit tests + multi-profile browser runs | Passed |
 | Responsive layout 390/900/1280 + enlarged touch targets | Headless Chromium | Passed |
-| Live Vercel preview + hosted Supabase end-to-end | — | Pending deploy/schema access |
+| Hosted Supabase live end-to-end (two real Chromium profiles: lobby create/join/ready/start → synced rolls/moves → mid-game refresh → leave) | Production build + hosted project | Passed, zero console errors |
+| Live Vercel preview end-to-end | — | Pending deployed URL / repo remote |
 
 ## Deploy to Vercel
 

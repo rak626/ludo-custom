@@ -137,18 +137,19 @@ Track submission: `(START[color] + pos) % 52` for `pos 0..50`; safe squares `[0,
 - Browser gate (mock Supabase backend + three real Chromium profiles): 3-player online win → overlay → host **New game** keeps all 3 and resets board; second win with one player marked offline/stale → **New game** removes that player (returned Home with notice, session cleared) and resets 2-player game; host leaves mid-game (session cleared, seat kept offline, remaining player promoted to host and gets turn via auto-skip); host with one connected player sees disabled **New game** and explanatory note; room-not-found join error; local win → New game regenerates board; mobile 390px token/target offset taps register and no overflow; zero console errors.
 - `npm run build` passes (65 modules, JS 285.7 kB, CSS 19.2 kB).
 
-## Phase 6 — Validation and deploy (VALIDATED LOCALLY; LIVE DEPLOY PENDING)
+## Phase 6 — Validation and deploy (HOSTED SUPABASE VALIDATED; VERCEL PREVIEW PENDING)
 - Run unit tests + manual smoke checklist: 2/3/4 players local and online, capture, block/stack, home exact count, triple six, extra-roll stacking, disconnect/timeout, reconnection.
 - Add `vercel.json` only if needed (static Vite app usually needs none); document `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` for Vercel.
 - Deploy preview, test with two devices/browsers.
 - **Gate:** Vercel preview playable end-to-end.
 
-**Validation (Phase 6, local portion complete):**
+**Validation (Phase 6, local + hosted Supabase complete):**
 - `npm test`: 64 tests passing (5 files). Added regression assertion that remote no-move turn passes classify as `skipped` with reason `turn` (not `timeout`/`disconnected`), so normal turns keep the correct status message.
 - Production build + `npm run preview` local smoke (headless Chromium): 2-player full deterministic game through win overlay → **New game** reset → Home; 2/3/4-player local setup order checks; triple-six void rollback UI and no-move pass message; zero console errors.
 - Mock-realtime multi-browser smoke (mock Supabase backend + 4 isolated Chromium profiles): 4-player online create/join/ready/start, turn-gated rolls/moves synced to all tabs; 2-player online conflict/CAS retry, mid-game refresh, timeout auto-skip, stale presence auto-skip, host leave + guest continuation, guest leave; lifecycle run (online New game with stale-seat removal, host promotion, local New game); mobile touch hit-area checks; all passed with zero console errors.
+- Hosted Supabase validation (production build using `.env`, two real Chromium profiles, live project): re-ran updated schema objects present; full flow passed — create room, join, live lobby sync, ready, host start, deterministic synced host/guest turns (base exits, extra rolls, turn passes), host mid-game refresh auto-rejoin restoring turn/tokens/session, post-refresh move synced, guest/host leave clearing sessions; zero console errors/warnings. Lobby polling fallback (3s, visible tabs) added to `src/ui/online-lobby.js` after observing a missed initial Realtime event during socket setup; cleanup clears the interval. Test rooms created during validation were deleted.
 - `vercel.json` not added — Vite static app with no client-side routes works with Vercel's Vite preset. Vercel env vars documented in README.
-- **Pending (requires user credentials/access):** apply latest `supabase/schema.sql` to the hosted Supabase project (currently still the old prototype schema, verified read-only), deploy via an authorized Vercel account/repo remote, then run the two-browser live preview check. No Vercel CLI/token or git remote is available in this environment.
+- **Pending (requires user credentials/access):** deploy via an authorized Vercel account/repo remote, then run the two-browser live preview check. No Vercel CLI/token, git remote, or deployed URL is available in this environment.
 
 **Dependency order:** `0 → 1 → {2, 3} → 4 → 5 → 6` (Phases 2 and 3 can be done in parallel since both depend only on Phase 1; Phase 4 needs both).
 
