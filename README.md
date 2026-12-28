@@ -90,7 +90,7 @@ Current status:
 - **Online lobby** (Phase 3) is implemented: create/join room, color race handling, ready toggle, host start with ≥2 ready, realtime player list, and session persistence/auto-rejoin.
 - **Online gameplay** (Phase 4) is implemented: live board sync over `game_state`, optimistic locking + conflict retry, Realtime with poll/visibility fallback, 15s timeout auto-skip, 10s heartbeats, stale/disconnected auto-skip, mid-game refresh/rejoin, and host-leave persistence. Connection status is shown in-game.
 - **Game lifecycle and polish** (Phase 5) is implemented: host-only online **New game** after a win (keeps connected players, removes stale seats, requires ≥2 connected), host promotion on host leave, local new-game reset, win overlay notes/errors/toasts, responsive win actions, and enlarged touch hit areas for tokens and legal targets.
-- **Validation** (Phase 6): unit tests (64), production-preview local smoke, multi-browser online smoke against the mock backend, and a live two-browser end-to-end run against the hosted Supabase project all pass. Only the Vercel preview deployment check remains (needs a deployed URL/repo remote).
+- **Validation and deploy** (Phase 6): unit tests (64), production-preview local smoke, multi-browser online smoke against the mock backend, and a live two-browser end-to-end run against the hosted Supabase project all pass. Deployed to Vercel: **https://ludo-custom.vercel.app** (production deployment verified live with two browsers).
 
 ## Smoke validation (Phase 6)
 
@@ -102,14 +102,16 @@ Current status:
 | Stale-write conflict, refresh resume, 15s timeout skip, stale/disconnected auto-skip, host leave, host New game, removed stale seats | Unit tests + multi-profile browser runs | Passed |
 | Responsive layout 390/900/1280 + enlarged touch targets | Headless Chromium | Passed |
 | Hosted Supabase live end-to-end (two real Chromium profiles: lobby create/join/ready/start → synced rolls/moves → mid-game refresh → leave) | Production build + hosted project | Passed, zero console errors |
-| Live Vercel preview end-to-end | — | Pending deployed URL / repo remote |
+| Live Vercel production end-to-end (https://ludo-custom.vercel.app, two browsers, hosted Supabase) | CDP smoke test against production URL | Passed, zero console errors |
 
 ## Deploy to Vercel
+
+**Live URL:** https://ludo-custom.vercel.app
 
 The app is a static Vite site, so no backend is required beyond Supabase and no `vercel.json` is needed (Vercel auto-detects Vite; there are no client-side routes to rewrite).
 
 1. Apply the latest [`supabase/schema.sql`](supabase/schema.sql) in the hosted Supabase SQL Editor before going live.
-2. Import the repository into Vercel (or run `vercel` with an authorized account).
+2. Deploy from this directory with the Vercel CLI (`npx vercel --prod --yes`), or import the repository into Vercel.
 3. Framework preset: **Vite** (build command `npm run build`, output directory `dist`).
-4. Add environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Preview and Production, then redeploy.
-5. Open the preview URL in at least two browsers/devices, create a room, join, ready up, and play a few turns to confirm hosted Realtime and `game_state` writes.
+4. Set environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Preview and Production (already configured on the `rak626s-projects/ludo-custom` Vercel project), then redeploy.
+5. Open the deployed URL in at least two browsers/devices, create a room, join, ready up, and play a few turns to confirm hosted Realtime and `game_state` writes.
