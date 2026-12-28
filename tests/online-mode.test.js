@@ -33,9 +33,7 @@ async function setupGame(colors = ['Red', 'Green']) {
   for (const color of colors.slice(1)) {
     const joined = await service.joinRoom({ code, name: color, color });
     pids.push(joined.playerId);
-    await service.setReady(code, joined.playerId, true);
   }
-  await service.setReady(code, host.playerId, true);
   await service.startRoom(code, host.playerId);
   const sync = createGameSync(fake.client, { now });
   const row = () => fake.db.gameState.get(code);

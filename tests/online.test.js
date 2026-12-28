@@ -45,7 +45,7 @@ describe('online helpers', () => {
     expect(friendlyError({ code: '23505', message: 'duplicate key ... "players_room_color_key"' }).code).toBe('COLOR_TAKEN');
     expect(friendlyError({ code: '23505', message: 'duplicate key ... "rooms_pkey"' }).code).toBe('CODE_TAKEN');
     expect(friendlyError(new TypeError('Failed to fetch')).code).toBe('NETWORK');
-    expect(friendlyError({ message: 'not_enough_players' }).message).toMatch(/2 ready/);
+    expect(friendlyError({ message: 'not_enough_players' }).message).toMatch(/2 players/);
     expect(friendlyError({ message: 'not_enough_connected' }).code).toBe('NOT_ENOUGH_CONNECTED');
     expect(friendlyError({ message: 'game_not_over' }).code).toBe('GAME_NOT_OVER');
     expect(friendlyError({ message: 'room_not_playing' }).code).toBe('ROOM_NOT_PLAYING');
@@ -111,15 +111,14 @@ describe('creating and joining rooms', () => {
 });
 
 describe('lobby actions', () => {
-  it('toggles ready, touches presence, and rejects stale players', async () => {
-    const { service } = setup();
+  it('marks joined players ready by default and touches presence', async () => {
+    const { service, fake } = setup();
     const host = await service.createRoom({ name: 'Host', color: 'Red' });
-    const row = await service.setReady(host.code, host.playerId, true);
-    expect(row.is_ready).toBe(true);
-    const off = await service.setReady(host.code, host.playerId, false);
-    expect(off.is_ready).toBe(false);
+    const guest = await service.joinRoom({ code: host.code, name: 'Guest', color: 'Green' });
+    expect(fake.db.players.get(host.playerId).is_ready).toBe(true);
+    expect(fake.db.players.get(guest.playerId).is_ready).toBe(true);
     expect(await service.touchPlayer(host.code, host.playerId)).toBe(true);
-    await expect(service.setReady(host.code, 'missing', true)).rejects.toMatchObject({ code: 'SESSION_INVALID' });
+    expect(await service.touchPlayer(host.code, 'missing')).toBe(false);
   });
 
   it('transfers host on leave and deletes the room when the last player leaves', async () => {
@@ -133,30 +132,31 @@ describe('lobby actions', () => {
     expect(fake.db.rooms.has(host.code)).toBe(false);
   });
 
-  it('starts only when the host is ready with at least 2 ready players, removing unready ones', async () => {
+  it('starts with every joined player (all ready by default) once at least 2 are in the lobby', async () => {
     const { service, fake } = setup();
     const host = await service.createRoom({ name: 'Host', color: 'Blue' });
-    const green = await service.joinRoom({ code: host.code, name: 'Green', color: 'Green' });
-    const idle = await service.joinRoom({ code: host.code, name: 'Idle', color: 'Yellow' });
-    await expect(service.startRoom(host.code, host.playerId)).rejects.toMatchObject({ code: 'HOST_NOT_READY' });
-    await service.setReady(host.code, host.playerId, true);
     await expect(service.startRoom(host.code, host.playerId)).rejects.toMatchObject({ code: 'NOT_ENOUGH_PLAYERS' });
-    await service.setReady(host.code, green.playerId, true);
+    const green = await service.joinRoom({ code: host.code, name: 'Green', color: 'Green' });
+    const third = await service.joinRoom({ code: host.code, name: 'Third', color: 'Yellow' });
     await expect(service.startRoom(host.code, green.playerId)).rejects.toMatchObject({ code: 'NOT_HOST' });
 
     const started = await service.startRoom(host.code, host.playerId);
     expect(started.phase).toBe('roll');
-    expect(started.players.map((p) => p.color)).toEqual(['Green', 'Blue']);
-    expect(started.players.map((p) => p.turn_order)).toEqual([0, 1]);
+    expect(started.players.map((p) => p.color)).toEqual(['Green', 'Yellow', 'Blue']);
+    expect(started.players.map((p) => p.turn_order)).toEqual([0, 1, 2]);
     expect(started.current_turn).toBe(green.playerId);
-    expect(started.tokens).toEqual({ [green.playerId]: [-1, -1, -1, -1], [host.playerId]: [-1, -1, -1, -1] });
+    expect(started.tokens).toEqual({
+      [green.playerId]: [-1, -1, -1, -1],
+      [third.playerId]: [-1, -1, -1, -1],
+      [host.playerId]: [-1, -1, -1, -1],
+    });
     expect(started.dice.turnSnapshot.tokens).toEqual(started.tokens);
-    expect(fake.db.players.has(idle.playerId)).toBe(false);
+    expect(fake.db.players.has(third.playerId)).toBe(true);
     expect(fake.db.rooms.get(host.code).status).toBe('playing');
 
     const fetched = await service.fetchRoom(host.code);
     expect(fetched.room.status).toBe('playing');
-    expect(fetched.players).toHaveLength(2);
+    expect(fetched.players).toHaveLength(3);
     await expect(service.joinRoom({ code: host.code, name: 'Late', color: 'Red' })).rejects.toMatchObject({ code: 'ROOM_STARTED' });
   });
 });
@@ -192,8 +192,6 @@ describe('restart room service', () => {
     const service = createRoomsService(fake.client, { storage: memoryStorage(), idFactory: () => `rp${++seq}` });
     const host = await service.createRoom({ name: 'Host', color: 'Red' });
     const guest = await service.joinRoom({ code: host.code, name: 'Guest', color: 'Green' });
-    await service.setReady(host.code, host.playerId, true);
-    await service.setReady(host.code, guest.playerId, true);
     await service.startRoom(host.code, host.playerId);
     await expect(service.restartRoom(host.code, host.playerId)).rejects.toMatchObject({ code: 'GAME_NOT_OVER' });
     const state = fake.db.gameState.get(host.code);

@@ -313,7 +313,6 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
   let data = null;
   let stopped = false;
   let cleaned = false;
-  let readyBusy = false;
   let starting = false;
   let leaving = false;
   let refreshSeq = 0;
@@ -349,8 +348,7 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
           <button class="btn btn-secondary" id="lobby-retry" type="button" hidden>Retry</button>
         </div>
         <div class="lobby-controls" id="lobby-controls" hidden>
-          <div class="lobby-ready-row">
-            <button class="btn btn-secondary" id="ready-btn" type="button">Ready up</button>
+          <div class="lobby-start-row">
             <button class="btn btn-primary" id="start-btn" type="button" hidden disabled>Start game</button>
           </div>
           <p class="hint" id="lobby-hint"></p>
@@ -370,7 +368,6 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
     loadText: root.querySelector('#lobby-load-text'),
     retry: root.querySelector('#lobby-retry'),
     controls: root.querySelector('#lobby-controls'),
-    readyBtn: root.querySelector('#ready-btn'),
     startBtn: root.querySelector('#start-btn'),
     hint: root.querySelector('#lobby-hint'),
   };
@@ -412,13 +409,13 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
       isHost ? '<span class="badge badge-host">Host</span>' : '',
       p.is_connected === false ? '<span class="badge badge-offline">Offline</span>' : '',
     ].join('');
-    return `<div class="slot-card${p.is_ready ? ' is-ready' : ''}" style="${style}">
+    return `<div class="slot-card is-ready" style="${style}">
       <span class="slot-color-dot" aria-hidden="true"></span>
       <div class="slot-info">
         <div class="slot-name">${esc(p.name)} ${badges}</div>
         <div class="slot-meta">${color}${isHost ? ' · room host' : ''}</div>
       </div>
-      <span class="slot-status${p.is_ready ? ' is-ready' : ''}">${p.is_ready ? 'Ready' : 'Not ready'}</span>
+      <span class="slot-status is-ready">Ready</span>
     </div>`;
   }
 
@@ -426,36 +423,27 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
     if (!data) return;
     const { room, players, me } = data;
     const isHost = room.host_id === me.id;
-    const readyCount = players.filter((p) => p.is_ready).length;
-    const unready = players.length - readyCount;
+    const playerCount = players.length;
     els.load.hidden = true;
     els.controls.hidden = false;
     els.leave.disabled = leaving;
     els.slots.innerHTML = COLORS.map(slotHtml).join('');
     showError(els.error, errorMsg);
 
-    els.readyBtn.disabled = readyBusy || leaving || starting;
-    els.readyBtn.textContent = readyBusy ? 'Saving…' : me.is_ready ? 'Cancel ready' : 'Ready up';
-    els.readyBtn.className = `btn ${me.is_ready ? 'btn-secondary' : 'btn-primary'}`;
-
-    const canStart = me.is_ready && readyCount >= 2;
+    const canStart = playerCount >= 2;
     els.startBtn.hidden = !isHost;
-    els.startBtn.disabled = !canStart || starting || readyBusy || leaving;
+    els.startBtn.disabled = !canStart || starting || leaving;
     els.startBtn.textContent = starting ? 'Starting…' : 'Start game';
 
     let hint;
-    if (!me.is_ready) {
-      hint = isHost
-        ? 'Ready up before starting. At least 2 ready players are needed.'
-        : 'Ready up so the host can start. At least 2 ready players are needed.';
-    } else if (readyCount < 2) {
-      hint = `Waiting for at least 2 ready players (${readyCount}/2).`;
+    if (isHost && playerCount < 2) {
+      hint = `Waiting for at least one more player (${playerCount}/2 joined).`;
     } else if (isHost) {
-      hint = unready > 0
-        ? `${unready} unready ${unready === 1 ? 'player' : 'players'} will be removed when you start.`
-        : 'Everyone is ready — start when you like.';
+      hint = `${playerCount} players joined — everyone is ready. Start when you like.`;
+    } else if (playerCount < 2) {
+      hint = 'Waiting for another player — at least 2 are needed to start.';
     } else {
-      hint = 'All set — waiting for the host to start.';
+      hint = 'Everyone is ready — waiting for the host to start.';
     }
     els.hint.textContent = hint;
   }
@@ -580,24 +568,6 @@ export function mountRoomLobby(root, { service, code, playerId, onLeft, onInvali
     els.copy.textContent = ok ? 'Copied!' : 'Copy failed';
     clearTimeout(copyTimer);
     copyTimer = setTimeout(() => { els.copy.textContent = 'Copy code'; }, 1600);
-  });
-
-  els.readyBtn.addEventListener('click', async () => {
-    if (readyBusy || starting || leaving || !data) return;
-    const next = !data.me.is_ready;
-    readyBusy = true;
-    setError('');
-    render();
-    try {
-      await service.setReady(roomCode, playerId, next);
-      readyBusy = false;
-      if (!stopped) await refresh();
-    } catch (err) {
-      readyBusy = false;
-      const fe = friendlyError(err);
-      if (fe.code === 'SESSION_INVALID') scheduleRefresh();
-      else { setError(fe.message); render(); }
-    }
   });
 
   els.startBtn.addEventListener('click', async () => {

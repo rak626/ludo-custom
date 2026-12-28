@@ -22,7 +22,7 @@ create table if not exists public.players (
   name text not null,
   color text not null check (color in ('Red', 'Green', 'Yellow', 'Blue')),
   turn_order int,
-  is_ready boolean not null default false,
+  is_ready boolean not null default true,
   last_seen timestamptz not null default now(),
   is_connected boolean not null default true,
   joined_at timestamptz not null default now()
@@ -43,6 +43,7 @@ create table if not exists public.game_state (
 alter table public.rooms add column if not exists updated_at timestamptz not null default now();
 alter table public.players add column if not exists joined_at timestamptz not null default now();
 alter table public.players add column if not exists is_connected boolean not null default true;
+alter table public.players alter column is_ready set default true;
 alter table public.game_state add column if not exists turn_deadline timestamptz;
 alter table public.game_state alter column dice set default '{}'::jsonb;
 alter table public.game_state alter column tokens set default '{}'::jsonb;
@@ -164,9 +165,9 @@ create trigger players_touch_room
   after insert or update or delete on public.players
   for each row execute function public.touch_room_updated_at();
 
--- Start a lobby atomically: host must be ready and at least 2 players must be
--- ready. Unready players are removed; ready players enter the game in color
--- order. Initializes game_state and flips the room to 'playing'.
+-- Start a lobby atomically: everyone in the lobby is ready by default, so the
+-- host starts with all currently joined players (minimum 2) in color order.
+-- Initializes game_state and flips the room to 'playing'.
 create or replace function public.start_room(p_room_id text, p_host_id uuid)
 returns jsonb
 language plpgsql
@@ -175,8 +176,7 @@ set search_path = public
 as $$
 declare
   v_room public.rooms%rowtype;
-  v_ready int;
-  v_host_ready boolean;
+  v_player_count int;
   v_tokens jsonb;
   v_players jsonb;
   v_first uuid;
@@ -189,14 +189,8 @@ begin
   if v_room.host_id is distinct from p_host_id then raise exception 'not_host' using errcode = 'P0001'; end if;
   if v_room.status <> 'lobby' then raise exception 'room_not_lobby' using errcode = 'P0001'; end if;
 
-  select count(*) filter (where is_ready),
-         coalesce(bool_or(is_ready) filter (where id = p_host_id), false)
-    into v_ready, v_host_ready
-    from public.players where room_id = p_room_id;
-  if not v_host_ready then raise exception 'host_not_ready' using errcode = 'P0001'; end if;
-  if v_ready < 2 then raise exception 'not_enough_players' using errcode = 'P0001'; end if;
-
-  delete from public.players where room_id = p_room_id and is_ready = false;
+  select count(*) into v_player_count from public.players where room_id = p_room_id;
+  if v_player_count < 2 then raise exception 'not_enough_players' using errcode = 'P0001'; end if;
 
   update public.players p
      set turn_order = c.ord

@@ -68,7 +68,7 @@ export function createFakeSupabase() {
       if (rows.has(payload.id)) {
         return { data: null, error: dbError('duplicate key value violates unique constraint "players_pkey"', '23505') };
       }
-      rows.set(payload.id, { is_ready: false, joined_at: '2026-01-01T00:00:00.000Z', ...payload });
+      rows.set(payload.id, { is_ready: true, joined_at: '2026-01-01T00:00:00.000Z', ...payload });
       room.updated_at = '2026-01-01T00:00:00.000Z';
       return { data: selectMode ? [rows.get(payload.id)] : null, error: null };
     }
@@ -195,24 +195,22 @@ export function createFakeSupabase() {
     if (!room) return { data: null, error: dbError('room_not_found') };
     if (room.status !== 'lobby') return { data: null, error: dbError('room_not_lobby') };
     if (room.host_id !== args.p_host_id) return { data: null, error: dbError('not_host') };
-    const all = [...db.players.values()].filter((p) => p.room_id === room.id);
-    const me = all.find((p) => p.id === args.p_host_id);
-    if (!me?.is_ready) return { data: null, error: dbError('host_not_ready') };
-    const ready = all.filter((p) => p.is_ready).sort((a, b) => COLORS.indexOf(a.color) - COLORS.indexOf(b.color));
-    if (ready.length < 2) return { data: null, error: dbError('not_enough_players') };
-    for (const p of all) if (!p.is_ready) db.players.delete(p.id);
-    ready.forEach((p, i) => { p.turn_order = i; });
-    const tokens = Object.fromEntries(ready.map((p) => [p.id, [-1, -1, -1, -1]]));
+    const members = [...db.players.values()]
+      .filter((p) => p.room_id === room.id)
+      .sort((a, b) => COLORS.indexOf(a.color) - COLORS.indexOf(b.color));
+    if (members.length < 2) return { data: null, error: dbError('not_enough_players') };
+    members.forEach((p, i) => { p.turn_order = i; });
+    const tokens = Object.fromEntries(members.map((p) => [p.id, [-1, -1, -1, -1]]));
     const updatedAt = nextVersion();
     const row = {
-      room_id: room.id, current_turn: ready[0].id, phase: 'roll',
+      room_id: room.id, current_turn: members[0].id, phase: 'roll',
       dice: { rolls: [], extraRolls: 0, sixStreak: 0, lastRoll: null, turnSnapshot: { tokens } },
       tokens, winner: null, turn_deadline: '2026-01-01T00:00:15.000Z',
       updated_at: updatedAt,
     };
     db.gameState.set(room.id, row);
     room.status = 'playing';
-    return { data: { ...row, players: ready }, error: null };
+    return { data: { ...row, players: members }, error: null };
   }
 
   function channel(name) {

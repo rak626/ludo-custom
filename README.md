@@ -41,7 +41,7 @@ npm run dev
 ### Online rules as implemented
 - Host creates a 6-character room code; friends join with name + a free color (first-come-first-served, database-enforced).
 - Colors and turn order follow Red → Green → Yellow → Blue among joined players.
-- Host can start only when the host is ready and at least **2 players are ready**. Unready players are removed on start and return to Home with a notice.
+- Everyone who joins is **ready by default** — there is no ready toggle. The host sees all joined players in the lobby and can start once at least **2 players** are in the room; the game starts with all currently joined players.
 - `{ playerId, roomCode }` is saved in localStorage; reloading the page validates the session and rejoins the lobby (or the started room).
 - Live lobby updates use Supabase Realtime; the client also refetches on reconnects, tab visibility changes, and a 3s polling fallback (protects against events missed during initial socket setup).
 - Started rooms open the live canvas board. Every roll/move/skip is an optimistic-lock write to `game_state` guarded by `updated_at` + `current_turn`; stale tabs refresh, re-check the intent, and only retry if it is still legal.
@@ -87,7 +87,7 @@ plan/                   # game spec + implementation plan
 
 Current status:
 - **Local hot-seat mode** (2–4 players) is fully playable on the canvas board.
-- **Online lobby** (Phase 3) is implemented: create/join room, color race handling, ready toggle, host start with ≥2 ready, realtime player list, and session persistence/auto-rejoin.
+- **Online lobby** (Phase 3) is implemented: create/join room, color race handling, everyone ready by default with no ready toggle, host start with all joined players (minimum 2), realtime player list, and session persistence/auto-rejoin.
 - **Online gameplay** (Phase 4) is implemented: live board sync over `game_state`, optimistic locking + conflict retry, Realtime with poll/visibility fallback, 15s timeout auto-skip, 10s heartbeats, stale/disconnected auto-skip, mid-game refresh/rejoin, and host-leave persistence. Connection status is shown in-game.
 - **Game lifecycle and polish** (Phase 5) is implemented: host-only online **New game** after a win (keeps connected players, removes stale seats, requires ≥2 connected), host promotion on host leave, local new-game reset, win overlay notes/errors/toasts, responsive win actions, and enlarged touch hit areas for tokens and legal targets.
 - **Validation and deploy** (Phase 6): unit tests (64), production-preview local smoke, multi-browser online smoke against the mock backend, and a live two-browser end-to-end run against the hosted Supabase project all pass. Deployed to Vercel: **https://ludo-custom.vercel.app** (production deployment verified live with two browsers).
@@ -101,7 +101,7 @@ Current status:
 | Online lobby + gameplay 2/3/4 players, turn-gated controls, HUD sync | Multi-profile Chromium + mock Supabase backend | Passed |
 | Stale-write conflict, refresh resume, 15s timeout skip, stale/disconnected auto-skip, host leave, host New game, removed stale seats | Unit tests + multi-profile browser runs | Passed |
 | Responsive layout 390/900/1280 + enlarged touch targets | Headless Chromium | Passed |
-| Hosted Supabase live end-to-end (two real Chromium profiles: lobby create/join/ready/start → synced rolls/moves → mid-game refresh → leave) | Production build + hosted project | Passed, zero console errors |
+| Hosted Supabase live end-to-end (two real Chromium profiles: lobby create/join/start → synced rolls/moves → mid-game refresh → leave) | Production build + hosted project | Passed, zero console errors |
 | Live Vercel production end-to-end (https://ludo-custom.vercel.app, two browsers, hosted Supabase) | CDP smoke test against production URL | Passed, zero console errors |
 
 ## Deploy to Vercel
@@ -114,4 +114,4 @@ The app is a static Vite site, so no backend is required beyond Supabase and no 
 2. Deploy from this directory with the Vercel CLI (`npx vercel --prod --yes`), or import the repository into Vercel.
 3. Framework preset: **Vite** (build command `npm run build`, output directory `dist`).
 4. Set environment variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Preview and Production (already configured on the `rak626s-projects/ludo-custom` Vercel project), then redeploy.
-5. Open the deployed URL in at least two browsers/devices, create a room, join, ready up, and play a few turns to confirm hosted Realtime and `game_state` writes.
+5. Open the deployed URL in at least two browsers/devices, create a room, join, and play a few turns to confirm hosted Realtime and `game_state` writes.

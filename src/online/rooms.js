@@ -9,8 +9,7 @@ const MESSAGES = {
   ROOM_FULL: 'This room is full (4 players max).',
   ROOM_STARTED: 'That game has already started.',
   NOT_HOST: 'Only the host can start or restart the game.',
-  HOST_NOT_READY: 'Ready up before starting the game.',
-  NOT_ENOUGH_PLAYERS: 'At least 2 ready players are needed to start.',
+  NOT_ENOUGH_PLAYERS: 'At least 2 players are needed to start.',
   NOT_ENOUGH_CONNECTED: 'At least 2 connected players are needed for a new game.',
   GAME_NOT_OVER: 'The current game is still in progress.',
   ROOM_NOT_PLAYING: 'This room is not in an active game.',
@@ -38,7 +37,6 @@ export function friendlyError(error) {
     room_full: 'ROOM_FULL',
     room_not_lobby: 'ROOM_STARTED',
     not_host: 'NOT_HOST',
-    host_not_ready: 'HOST_NOT_READY',
     not_enough_players: 'NOT_ENOUGH_PLAYERS',
     not_enough_connected: 'NOT_ENOUGH_CONNECTED',
     game_not_over: 'GAME_NOT_OVER',
@@ -121,7 +119,7 @@ export function createRoomsService(client, { now = () => new Date(), storage, id
       }
       const { error: pErr } = await client.from('players').insert({
         id: playerId, room_id: code, name: clean, color,
-        is_ready: false, is_connected: true, last_seen: nowIso(),
+        is_ready: true, is_connected: true, last_seen: nowIso(),
       });
       if (pErr) {
         try { await client.from('rooms').delete().eq('id', code); } catch { /* best-effort cleanup */ }
@@ -141,21 +139,11 @@ export function createRoomsService(client, { now = () => new Date(), storage, id
     const playerId = idFactory();
     const { error } = await client.from('players').insert({
       id: playerId, room_id: code, name: clean, color,
-      is_ready: false, is_connected: true, last_seen: nowIso(),
+      is_ready: true, is_connected: true, last_seen: nowIso(),
     });
     if (error) throw friendlyError(error);
     saveSession({ playerId, roomCode: code }, storage);
     return { code, roomCode: code, playerId };
-  }
-
-  async function setReady(code, playerId, ready) {
-    const normalized = normalizeRoomCode(code);
-    const { data, error } = await client.from('players')
-      .update({ is_ready: Boolean(ready), last_seen: nowIso() })
-      .eq('id', playerId).eq('room_id', normalized).select('*').maybeSingle();
-    if (error) throw friendlyError(error);
-    if (!data) throw makeError('SESSION_INVALID');
-    return data;
   }
 
   async function touchPlayer(code, playerId) {
@@ -207,7 +195,7 @@ export function createRoomsService(client, { now = () => new Date(), storage, id
   }
 
   return {
-    fetchRoom, createRoom, joinRoom, setReady, touchPlayer, leaveRoom, startRoom, restartRoom, subscribeRoom,
+    fetchRoom, createRoom, joinRoom, touchPlayer, leaveRoom, startRoom, restartRoom, subscribeRoom,
     loadSession: () => loadSession(storage),
     clearSession: () => clearSession(storage),
   };
