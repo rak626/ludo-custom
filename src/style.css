@@ -1101,8 +1101,7 @@ h2 {
   grid-template-columns: minmax(0, 670px) minmax(280px, 338px);
   grid-template-areas:
     "top top"
-    "board players"
-    "board turn";
+    "board players";
   gap: 14px 24px;
   align-items: start;
   justify-content: center;
@@ -1436,82 +1435,27 @@ h2 {
   outline-offset: 2px;
 }
 
-.hud {
-  grid-area: turn;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+.board-roll {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  align-self: start;
-}
-
-.turn-panel {
-  padding: 16px;
-  border: 3px solid #fff;
-  border-radius: 24px;
-  background: linear-gradient(180deg, #fffdf8 0%, #fff5e6 100%);
-  box-shadow: 0 8px 0 rgba(110, 35, 100, 0.25), 0 18px 30px rgba(60, 15, 80, 0.22);
-}
-
-.turn-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.turn-who {
-  min-width: 0;
-}
-
-.turn-head h2 {
-  margin: 0;
-  font-size: clamp(1.35rem, 2.2vw, 1.7rem);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-
-
-
-
-
-
-.timer-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 5px;
-  font-size: 0.75rem;
-  font-weight: 700;
-}
-
-.timer-row .muted:first-child {
-  color: var(--ink);
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-}
-
-.status {
-  display: flex;
-  align-items: center;
-  min-height: 62px;
-  margin: 12px 0;
-  padding: 11px 12px;
-  border-radius: 15px;
-  border: 2px solid #e6d9fb;
-  background: #f5efff;
-  color: #4b3675;
-  font-size: 0.88rem;
-  font-weight: 700;
-  line-height: 1.4;
+  width: min(360px, 100%);
+  margin: 14px auto 0;
 }
 
 .btn-roll {
-  width: 100%;
   min-height: 54px;
   color: #482200;
   font-size: 1.12rem;
@@ -1523,50 +1467,26 @@ h2 {
   box-shadow: 0 2px 0 #c96f00;
 }
 
+.board-status {
+  min-height: 1.5em;
+  margin: 10px 6px 0;
+  color: #fff;
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.4;
+  text-align: center;
+  text-shadow: 0 2px 6px rgba(90, 10, 80, 0.45);
+}
+
 .btn-roll:disabled {
   opacity: 0.72;
   filter: saturate(0.3);
 }
 
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px 16px;
-  padding: 2px 4px;
-  color: #fff;
-  font-size: 0.76rem;
-  font-weight: 800;
-  text-shadow: 0 1px 0 rgba(60, 10, 80, 0.28);
-}
 
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 
-.legend i {
-  display: inline-block;
-  flex: 0 0 auto;
-}
 
-.legend-ring {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  border: 3px solid #ffb703;
-  background: rgba(255, 210, 63, 0.45);
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
-}
 
-.legend-target {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px dashed #fff;
-  background: rgba(255, 255, 255, 0.22);
-}
 
 @keyframes fade-in {
   from { opacity: 0; }
@@ -1591,8 +1511,7 @@ h2 {
     grid-template-areas:
       "top"
       "board"
-      "players"
-      "turn";
+      "players";
     gap: 12px;
   }
 
@@ -1838,22 +1757,9 @@ h2 {
     border-width: 1.5px;
   }
 
-  .turn-panel {
-    padding: 12px;
-    border-radius: 20px;
-  }
-
-  .turn-head {
-    margin-bottom: 8px;
-  }
 
 
-  .status {
-    min-height: 48px;
-    margin: 9px 0;
-    padding: 9px 10px;
-    font-size: 0.84rem;
-  }
+
 
   .btn-roll {
     min-height: 50px;

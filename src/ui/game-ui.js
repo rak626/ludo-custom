@@ -3,7 +3,7 @@ import {
   legalMoves, tokenGridPoint, absSquare, TRACK_COORDS,
 } from '../engine/index.js';
 import { drawBoard } from '../render/board.js';
-import { drawDice } from '../render/dice.js';
+import { drawDice, DICE_CENTERS } from '../render/dice.js';
 import {
   drawTokens, hitTestToken, buildMovePath, buildCapturePath, pointOnPath, tokenKey,
 } from '../render/tokens.js';
@@ -78,29 +78,12 @@ export function mountGame(root, {
               </div>
             </div>
           </div>
+          <button class="btn btn-roll board-roll" id="roll-btn" type="button">Roll dice</button>
+          <p class="board-status" id="status" aria-live="polite"></p>
         </div>
 
         <div class="player-cards" id="player-cards"></div>
 
-        <aside class="hud" aria-label="Game status">
-          <div class="turn-panel">
-            <div class="turn-head">
-              <div class="turn-who">
-                <p class="eyebrow" id="turn-eyebrow">Turn</p>
-                <h2 id="turn-title"></h2>
-              </div>
-            </div>
-            <div class="timer-row">
-              <span class="muted" id="timer-text">15.0s</span>
-              <span class="muted">15s per decision</span>
-            </div>
-            <p class="status" id="status" aria-live="polite"></p>
-            <button class="btn btn-primary btn-roll" id="roll-btn" type="button">Roll dice</button>
-          </div>
-          <div class="legend">
-            <span><i class="legend-ring"></i>Movable token</span>
-          </div>
-        </aside>
       </div>
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     </section>`;
@@ -115,9 +98,6 @@ export function mountGame(root, {
   const winError = root.querySelector('#win-error');
   const toastEl = root.querySelector('#toast');
   const playerCardsEl = root.querySelector('#player-cards');
-  const turnEyebrow = root.querySelector('#turn-eyebrow');
-  const turnTitle = root.querySelector('#turn-title');
-  const timerText = root.querySelector('#timer-text');
   const statusEl = root.querySelector('#status');
   const rollBtn = root.querySelector('#roll-btn');
   const playAgainBtn = root.querySelector('#play-again');
@@ -164,17 +144,9 @@ export function mountGame(root, {
     return Number.isFinite(ms) ? Math.max(0, ms) : null;
   }
 
-  function updateTimer() {
-    const remaining = timerRemaining();
-    timerText.textContent = remaining == null ? '—' : `${(remaining / 1000).toFixed(1)}s`;
-  }
-
   function updateHud() {
     const state = mode.state;
     const active = activePlayer(state);
-
-    turnEyebrow.textContent = state.phase === 'gameover' ? 'Finished' : `Turn · ${active.color}`;
-    turnTitle.textContent = state.phase === 'gameover' ? 'Game over' : active.name;
 
     playerCardsEl.innerHTML = state.players.map((p) => {
       const tokens = state.tokens[p.id] || [];
@@ -211,7 +183,6 @@ export function mountGame(root, {
           ? 'Choose a token'
           : 'Roll dice';
     if (!overlay.hidden) refreshWinControls(state);
-    updateTimer();
   }
 
   function showToast(message) {
@@ -559,6 +530,13 @@ export function mountGame(root, {
       updateHud();
     }
   }
+  function overActiveDie(state, x, y) {
+    if (state.phase !== 'roll') return false;
+    const center = DICE_CENTERS[activePlayer(state).color];
+    if (!center) return false;
+    return Math.abs(x - center[0]) <= 46 && Math.abs(y - center[1]) <= 46;
+  }
+
   function canvasPoint(e) {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -571,11 +549,17 @@ export function mountGame(root, {
   function handleCanvasClick(e) {
     if (destroyed || anim || busy || leaving) return;
     const state = mode.state;
-    if (state.phase !== 'move') return;
-    if (mode.isMyTurn && !mode.isMyTurn()) return;
+    const myTurn = mode.isMyTurn ? mode.isMyTurn() : true;
+    if (!myTurn) return;
     const point = canvasPoint(e);
     if (!point) return;
     const [x, y] = point;
+
+    if (state.phase === 'roll') {
+      if (overActiveDie(state, x, y)) handleRoll();
+      return;
+    }
+    if (state.phase !== 'move') return;
     const legal = legalMoves(state, state.current, state.dice.lastRoll);
 
     const hit = hitTestToken(views, x, y);
@@ -594,13 +578,22 @@ export function mountGame(root, {
       return;
     }
     const state = mode.state;
-    if (state.phase !== 'move' || (mode.isMyTurn && !mode.isMyTurn())) {
+    const myTurn = mode.isMyTurn ? mode.isMyTurn() : true;
+    if (!myTurn) {
       canvas.style.cursor = '';
       return;
     }
     const point = canvasPoint(e);
     if (!point) return;
     const [x, y] = point;
+    if (overActiveDie(state, x, y)) {
+      canvas.style.cursor = 'pointer';
+      return;
+    }
+    if (state.phase !== 'move') {
+      canvas.style.cursor = '';
+      return;
+    }
     const hit = hitTestToken(views, x, y);
     const legal = legalMoves(state, state.current, state.dice.lastRoll);
     const onToken = hit && hit.pid === state.current
@@ -618,7 +611,6 @@ export function mountGame(root, {
         console.error(err);
       }
     }
-    updateTimer();
     if (!anim && !dieAnim) renderCanvas(mode.state, null);
   }
 
