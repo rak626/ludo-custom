@@ -78,7 +78,6 @@ export function mountGame(root, {
               </div>
             </div>
           </div>
-          <button class="btn btn-roll board-roll" id="roll-btn" type="button">Roll dice</button>
         </div>
 
         <div class="player-cards" id="player-cards"></div>
@@ -97,14 +96,12 @@ export function mountGame(root, {
   const winError = root.querySelector('#win-error');
   const toastEl = root.querySelector('#toast');
   const playerCardsEl = root.querySelector('#player-cards');
-  const rollBtn = root.querySelector('#roll-btn');
   const playAgainBtn = root.querySelector('#play-again');
   const winHomeBtn = root.querySelector('#win-home');
   const connPill = root.querySelector('#game-conn');
   const connText = root.querySelector('#game-conn-text');
   playAgainBtn.textContent = 'New game';
   winHomeBtn.textContent = allowPlayAgain ? 'Home' : 'Leave room';
-  rollBtn.setAttribute('aria-label', 'Roll dice');
 
   const dpr = Math.min(3, window.devicePixelRatio || 1);
   canvas.width = BOARD_PX * dpr;
@@ -169,17 +166,6 @@ export function mountGame(root, {
     }).join('');
 
 
-    const myTurn = mode.isMyTurn ? mode.isMyTurn() : true;
-    const canRoll = state.phase === 'roll' && !anim && !destroyed && !busy && !leaving && myTurn;
-    rollBtn.hidden = !canRoll;
-    rollBtn.disabled = !canRoll;
-    rollBtn.textContent = state.phase === 'gameover'
-      ? 'Game over'
-      : !myTurn
-        ? `Waiting for ${active.name}`
-        : state.phase === 'move'
-          ? 'Choose a token'
-          : 'Roll dice';
     if (!overlay.hidden) refreshWinControls(state);
   }
 
@@ -477,7 +463,6 @@ export function mountGame(root, {
       if (ev.remote) showToast('The host started a new game.');
       drawScene(performance.now());
       updateHud();
-      rollBtn.focus();
       return;
     }
     // Full-state sync fallback (e.g. several remote updates missed at once).
@@ -665,7 +650,6 @@ export function mountGame(root, {
     try { mode.cleanup?.(); } catch { /* ignore */ }
     canvas.removeEventListener('click', handleCanvasClick);
     canvas.removeEventListener('pointermove', handlePointerMove);
-    rollBtn.removeEventListener('click', handleRoll);
     root.querySelector('#leave-btn').removeEventListener('click', leave);
     root.querySelector('#win-home').removeEventListener('click', leave);
     root.querySelector('#play-again').removeEventListener('click', handleNewGame);
@@ -680,7 +664,6 @@ export function mountGame(root, {
     onHome();
   }
 
-  rollBtn.addEventListener('click', handleRoll);
   canvas.addEventListener('click', handleCanvasClick);
   canvas.addEventListener('pointermove', handlePointerMove);
   root.querySelector('#leave-btn').addEventListener('click', leave);
