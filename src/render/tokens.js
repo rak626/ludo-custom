@@ -1,9 +1,22 @@
 import {
-  CELL, TRACK_COORDS, HOME_LANE_COORDS, BASE_SLOTS, COLOR_HEX, COLOR_DARK,
+  CELL, TRACK_COORDS, HOME_LANE_COORDS, COLOR_HEX, COLOR_DARK,
   absSquare, tokenGridPoint, OUTER_LAST, HOME_CENTER,
 } from '../engine/index.js';
 
 export const tokenKey = (pid, index) => `${pid}:${index}`;
+
+function rgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function shade(hex, amount) {
+  const [r, g, b] = rgb(hex);
+  const target = amount >= 0 ? 255 : 0;
+  const t = Math.abs(amount);
+  const mix = (c) => Math.round(c + (target - c) * t);
+  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
+}
 
 export function buildTokenViews(state, overrides = null) {
   const views = [];
@@ -63,58 +76,104 @@ export function buildTokenViews(state, overrides = null) {
   return views;
 }
 
+function drawPawn(ctx, px, py, r, color) {
+  const base = COLOR_HEX[color];
+  const dark = COLOR_DARK[color];
+
+  // Ground shadow.
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(px, py + r * 0.76, r * 0.95, r * 0.36, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(46, 18, 66, 0.28)';
+  ctx.fill();
+  ctx.restore();
+
+  // Foot / base flange.
+  const flange = ctx.createRadialGradient(
+    px - r * 0.36, py + r * 0.38, r * 0.08,
+    px, py + r * 0.5, r * 1.05,
+  );
+  flange.addColorStop(0, shade(base, 0.45));
+  flange.addColorStop(0.55, base);
+  flange.addColorStop(1, dark);
+  ctx.beginPath();
+  ctx.ellipse(px, py + r * 0.5, r * 0.9, r * 0.43, 0, 0, Math.PI * 2);
+  ctx.fillStyle = flange;
+  ctx.fill();
+  ctx.strokeStyle = dark;
+  ctx.lineWidth = Math.max(1.1, r * 0.13);
+  ctx.stroke();
+
+  // Pawn body + head silhouette.
+  ctx.beginPath();
+  ctx.moveTo(px - r * 0.8, py + r * 0.48);
+  ctx.bezierCurveTo(px - r * 0.78, py + r * 0.06, px - r * 0.4, py + r * 0.04, px - r * 0.35, py - r * 0.2);
+  ctx.bezierCurveTo(px - r * 0.96, py - r * 0.44, px - r * 0.82, py - r * 1.12, px, py - r * 1.12);
+  ctx.bezierCurveTo(px + r * 0.82, py - r * 1.12, px + r * 0.96, py - r * 0.44, px + r * 0.35, py - r * 0.2);
+  ctx.bezierCurveTo(px + r * 0.4, py + r * 0.04, px + r * 0.78, py + r * 0.06, px + r * 0.8, py + r * 0.48);
+  ctx.closePath();
+
+  const body = ctx.createRadialGradient(
+    px - r * 0.36, py - r * 0.62, r * 0.08,
+    px, py - r * 0.2, r * 1.55,
+  );
+  body.addColorStop(0, shade(base, 0.62));
+  body.addColorStop(0.32, shade(base, 0.18));
+  body.addColorStop(0.72, base);
+  body.addColorStop(1, shade(base, -0.22));
+  ctx.fillStyle = body;
+  ctx.fill();
+  ctx.strokeStyle = dark;
+  ctx.lineWidth = Math.max(1.2, r * 0.13);
+  ctx.stroke();
+
+  // Specular highlights.
+  ctx.beginPath();
+  ctx.ellipse(px - r * 0.33, py - r * 0.64, r * 0.27, r * 0.18, -0.55, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(px + r * 0.34, py - r * 0.68, r * 0.1, r * 0.07, -0.55, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(px - r * 0.42, py + r * 0.4, r * 0.2, r * 0.075, -0.25, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+  ctx.fill();
+}
+
 export function drawTokens(ctx, state, opts = {}) {
   const views = buildTokenViews(state, opts.overrides || null);
   const movable = opts.movable || new Set();
   const activePid = opts.activePid;
   const selected = opts.selectedKey;
 
+  const isHighlighted = (v) => v.pid === activePid && movable.has(v.index);
+
+  // Halos first so the pawns sit cleanly on top.
   for (const view of views) {
+    if (!isHighlighted(view) && selected !== view.key) continue;
     const px = view.x * CELL;
     const py = view.y * CELL;
     const r = view.rPx;
-    const highlighted = view.pid === activePid && movable.has(view.index);
     const isSelected = selected === view.key;
-
-    if (highlighted) {
-      ctx.beginPath();
-      ctx.arc(px, py, r + 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
-      ctx.fill();
-      ctx.strokeStyle = isSelected ? '#0f172a' : '#f59e0b';
-      ctx.lineWidth = isSelected ? 4 : 3;
-      ctx.stroke();
-    } else if (isSelected) {
-      ctx.beginPath();
-      ctx.arc(px, py, r + 4, 0, Math.PI * 2);
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-
     ctx.beginPath();
-    ctx.arc(px, py + 2.5, r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.arc(px, py - r * 0.05, r * 1.38, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 210, 63, 0.34)';
     ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.fillStyle = COLOR_HEX[view.color];
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isSelected ? '#3b0764' : '#ffb703';
+    ctx.lineWidth = isSelected ? 4.2 : 3.2;
     ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(px, py, r - 1, 0, Math.PI * 2);
-    ctx.strokeStyle = COLOR_DARK[view.color];
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
+  }
 
-    ctx.fillStyle = view.color === 'Yellow' ? '#422006' : '#ffffff';
-    ctx.font = `700 ${Math.max(9, Math.round(r * 0.95))}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(view.index + 1), px, py + 0.5);
+  // Draw highlighted pawns last so they sit above any neighbors.
+  const ordered = [...views].sort(
+    (a, b) => Number(isHighlighted(a) || selected === a.key) - Number(isHighlighted(b) || selected === b.key),
+  );
+  for (const view of ordered) {
+    drawPawn(ctx, view.x * CELL, view.y * CELL, view.rPx, view.color);
   }
   return views;
 }
@@ -125,7 +184,7 @@ export function hitTestToken(views, px, py) {
   for (let i = views.length - 1; i >= 0; i--) {
     const v = views[i];
     const dx = px - v.x * CELL;
-    const dy = py - v.y * CELL;
+    const dy = py - (v.y * CELL - v.rPx * 0.25);
     const dist = Math.hypot(dx, dy);
     if (dist <= Math.max(v.rPx + 8, CELL * 0.52) && dist < bestDist) {
       best = v;

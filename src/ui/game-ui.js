@@ -49,6 +49,14 @@ export function mountGame(root, {
   root.innerHTML = `
     <section class="screen game-screen">
       <div class="game-shell">
+        <div class="hud-top">
+          <button class="link-back" id="leave-btn" type="button">${homeLabel}</button>
+          <div class="hud-badges">
+            <span class="mode-badge" id="mode-badge">${modeLabel}</span>
+            <span class="conn-pill game-conn" id="game-conn" hidden><i class="conn-dot"></i><span id="game-conn-text">Connecting…</span></span>
+          </div>
+        </div>
+
         <div class="board-column">
           <div class="board-frame" id="board-frame">
             <canvas id="ludo-canvas" width="${BOARD_PX}" height="${BOARD_PX}"
@@ -70,16 +78,12 @@ export function mountGame(root, {
           </div>
         </div>
 
+        <div class="player-cards" id="player-cards"></div>
+
         <aside class="hud" aria-label="Game status">
-          <div class="hud-top">
-            <button class="link-back" id="leave-btn" type="button">${homeLabel}</button>
-            <span class="mode-badge" id="mode-badge">${modeLabel}</span>
-            <span class="conn-pill game-conn" id="game-conn" hidden><i class="conn-dot"></i><span id="game-conn-text">Connecting…</span></span>
-          </div>
-          <div class="player-cards" id="player-cards"></div>
           <div class="turn-panel">
             <div class="turn-head">
-              <div>
+              <div class="turn-who">
                 <p class="eyebrow" id="turn-eyebrow">Turn</p>
                 <h2 id="turn-title"></h2>
               </div>
@@ -199,7 +203,7 @@ export function mountGame(root, {
           <span class="p-swatch" aria-hidden="true">${esc(p.color[0])}</span>
           <div class="p-main">
             <strong>${esc(p.name)}</strong>
-            <span>${p.color} · ${home}/4 home</span>
+            <span>${p.color} · ${home}/4 <span class="p-home">home</span></span>
           </div>
           <div class="p-tokens" aria-hidden="true">
             ${tokens.map((pos, i) => {

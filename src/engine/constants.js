@@ -1,17 +1,17 @@
 export const COLORS = ['Red', 'Green', 'Yellow', 'Blue'];
 
 export const COLOR_HEX = {
-  Red: '#e74c3c',
-  Green: '#27ae60',
-  Yellow: '#f1c40f',
-  Blue: '#3498db',
+  Red: '#ff4b57',
+  Green: '#16c784',
+  Yellow: '#ffc233',
+  Blue: '#2196f3',
 };
 
 export const COLOR_DARK = {
-  Red: '#a93226',
-  Green: '#1e8449',
-  Yellow: '#b7950b',
-  Blue: '#2471a3',
+  Red: '#c81e3a',
+  Green: '#0b8f5e',
+  Yellow: '#c98a00',
+  Blue: '#1466b8',
 };
 
 // Absolute indexes on the 52-square outer track.
