@@ -4,6 +4,7 @@ import {
 } from '../engine/index.js';
 import { drawBoard } from '../render/board.js';
 import { drawDice, DICE_CENTERS } from '../render/dice.js';
+import { pickBestMove } from './auto-play.js';
 import {
   drawTokens, hitTestToken, buildMovePath, buildCapturePath, pointOnPath, tokenKey,
 } from '../render/tokens.js';
@@ -16,6 +17,8 @@ const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
 const COLOR_LABEL = {
   Red: 'Red', Green: 'Green', Yellow: 'Yellow', Blue: 'Blue',
 };
+
+const AUTO_SINGLE_MOVE_MS = 800;
 
 function easeInOut(t) {
   return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
@@ -40,6 +43,8 @@ export function mountGame(root, {
   let frameId = null;
   let frameScheduled = false;
   let dieAnim = null;
+  let decisionKey = null;
+  let decisionSeenAt = 0;
   let timerId = null;
   let destroyed = false;
   let busy = false;
@@ -584,9 +589,57 @@ export function mountGame(root, {
     canvas.style.cursor = onToken ? 'pointer' : '';
   }
 
+  // Auto-play: at timer expiry, roll the die instead of skipping, and play
+  // the best move instead of skipping. A lone legal move plays itself shortly
+  // after the move phase begins. Manual input before those moments still wins
+  // because everything goes through handleRoll/executeMove and their guards.
+  function autoPlay() {
+    const state = mode.state;
+    if (state.phase === 'gameover') {
+      decisionKey = null;
+      return;
+    }
+    const key = [
+      state.current,
+      state.phase,
+      state.deadlineAt || '',
+      state.phase === 'move' ? (state.dice.lastRoll ?? '') : '',
+    ].join('|');
+    const nowTs = performance.now();
+    if (key !== decisionKey) {
+      decisionKey = key;
+      decisionSeenAt = nowTs;
+    }
+    if (destroyed || busy || leaving || anim || dieAnim) return;
+    const myTurn = mode.isMyTurn ? mode.isMyTurn() : true;
+    if (!myTurn) return;
+
+    const remaining = timerRemaining(state);
+
+    if (state.phase === 'roll') {
+      if (remaining !== null && remaining <= 0) handleRoll();
+      return;
+    }
+    if (state.phase !== 'move') return;
+
+    const legal = legalMoves(state, state.current, state.dice.lastRoll);
+    if (legal.length === 0) return;
+    if (legal.length === 1) {
+      if (nowTs - decisionSeenAt >= AUTO_SINGLE_MOVE_MS) executeMove(legal[0]);
+      return;
+    }
+    if (remaining !== null && remaining <= 0) {
+      const best = pickBestMove(state, legal);
+      if (best) executeMove(best);
+    }
+  }
+
   function handleTick() {
     if (destroyed) return;
-    if (typeof mode.tick === 'function') {
+    autoPlay();
+    // While an action (manual or auto) is in flight, defer mode.tick so its
+    // timeout-skip cannot race our own CAS commit for the same decision.
+    if (!busy && typeof mode.tick === 'function') {
       try {
         const res = mode.tick();
         if (res && typeof res.then === 'function') res.catch(() => {});
