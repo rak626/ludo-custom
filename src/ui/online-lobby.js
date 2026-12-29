@@ -1,4 +1,5 @@
 import { COLORS, COLOR_HEX, COLOR_DARK } from '../engine/index.js';
+import { suggestName } from './player-names.js';
 import { normalizeRoomCode, isValidRoomCode, friendlyError } from '../online/rooms.js';
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -44,9 +45,9 @@ export function renderCreateRoom(root, { service, onBack, onCreated }) {
         <h2>Create a room</h2>
         <p class="muted">You'll be the host. You'll get a 6-character code to share with friends.</p>
         <form id="entry-form" novalidate>
-          <label class="field-label" for="entry-name">Your name</label>
+          <label class="field-label" for="entry-name">Your name (optional)</label>
           <input id="entry-name" class="text-input" type="text" maxlength="20" autocomplete="off"
-            placeholder="e.g. Rakesh" aria-label="Your name" />
+            placeholder="Leave blank for a fun name" aria-label="Your name (optional)" />
           <div class="field-label">Your color</div>
           <div id="entry-colors">${colorPickerHtml(color)}</div>
           <p class="form-error" id="entry-error" role="alert" hidden></p>
@@ -78,12 +79,8 @@ export function renderCreateRoom(root, { service, onBack, onCreated }) {
   root.querySelector('#entry-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (busy) return;
-    const name = nameEl.value.trim();
-    if (!name) {
-      showError(errorEl, 'Enter your name.');
-      nameEl.focus();
-      return;
-    }
+    const name = nameEl.value.trim() || suggestName(color);
+    nameEl.value = name;
     busy = true;
     submitEl.disabled = true;
     submitEl.querySelector('span').textContent = 'Creating room…';
@@ -204,9 +201,9 @@ export function renderJoinRoom(root, { service, onBack, onJoined }) {
       <h2>Join the lobby</h2>
       <p class="muted" id="join-meta">${esc(hostLine)}</p>
       <form id="join-form" novalidate>
-        <label class="field-label" for="join-name">Your name</label>
+        <label class="field-label" for="join-name">Your name (optional)</label>
         <input id="join-name" class="text-input" type="text" maxlength="20" autocomplete="off"
-          placeholder="e.g. Priya" value="${esc(name)}" />
+          placeholder="Leave blank for a fun name" value="${esc(name)}" />
         <div class="field-row">
           <div class="field-label">Your color</div>
           <button type="button" class="link-inline" id="join-refresh">Refresh colors</button>
@@ -271,9 +268,10 @@ export function renderJoinRoom(root, { service, onBack, onJoined }) {
     body.querySelector('#join-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       if (busy || blocked) return;
-      name = nameEl.value.trim();
-      if (!name) { showError(errorEl, 'Enter your name.'); nameEl.focus(); return; }
       if (!selectedColor || takenBy[selectedColor]) { showError(errorEl, 'Pick an available color.'); return; }
+      name = nameEl.value.trim()
+        || suggestName(selectedColor, players.map((p) => p.name));
+      nameEl.value = name;
       busy = true;
       submitEl.disabled = true;
       submitEl.querySelector('span').textContent = 'Joining…';

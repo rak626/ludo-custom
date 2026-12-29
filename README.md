@@ -39,7 +39,7 @@ npm run dev
 > **Security note:** online rooms use the room code as a shared secret with permissive `anon` policies (casual play only, no accounts). Do not store sensitive data in this project.
 
 ### Online rules as implemented
-- Host creates a 6-character room code; friends join with name + a free color (first-come-first-served, database-enforced).
+- Host creates a 6-character room code; friends join with a free color (first-come-first-served, database-enforced). Names are optional everywhere: leave the name blank and you get a colour-themed iconic name (e.g. Red → Blaze/Rocket/Comet, Green → Jade/Viper, Yellow → Sunny/Bolt, Blue → Marina/Wave), never colliding with a name already in the room.
 - Colors and turn order follow Red → Green → Yellow → Blue among joined players.
 - Everyone who joins is **ready by default** — there is no ready toggle. The host sees all joined players in the lobby and can start once at least **2 players** are in the room; the game starts with all currently joined players.
 - `{ playerId, roomCode }` is saved in localStorage; reloading the page validates the session and rejoins the lobby (or the started room).

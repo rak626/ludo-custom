@@ -1,14 +1,15 @@
 import { COLORS, COLOR_HEX } from '../engine/index.js';
+import { suggestName } from './player-names.js';
 
 const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[ch]));
 
 const DEFAULTS = [
-  { name: 'Player 1', color: 'Red' },
-  { name: 'Player 2', color: 'Green' },
-  { name: 'Player 3', color: 'Yellow' },
-  { name: 'Player 4', color: 'Blue' },
+  { name: 'Blaze', color: 'Red' },
+  { name: 'Jade', color: 'Green' },
+  { name: 'Sunny', color: 'Yellow' },
+  { name: 'Marina', color: 'Blue' },
 ];
 
 export function renderHome(root, {
@@ -147,11 +148,15 @@ export function renderLocalSetup(root, { onStart, onBack }) {
   root.querySelector('#setup-back').addEventListener('click', onBack);
   root.querySelector('#setup-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const cleaned = players.map((p, i) => ({
-      id: `p${i + 1}`,
-      name: p.name.trim() || `Player ${i + 1}`,
-      color: p.color,
-    }));
+    const assigned = new Set(
+      players.map((p) => p.name.trim().toLowerCase()).filter(Boolean),
+    );
+    const cleaned = players.map((p, i) => {
+      const typed = p.name.trim();
+      const name = typed || suggestName(p.color, [...assigned]);
+      assigned.add(name.toLowerCase());
+      return { id: `p${i + 1}`, name, color: p.color };
+    });
     const colors = new Set(cleaned.map((p) => p.color));
     if (cleaned.length < 2 || cleaned.length > 4 || colors.size !== cleaned.length) {
       errorEl.textContent = 'Choose 2–4 players with different colors.';
