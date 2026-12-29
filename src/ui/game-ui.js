@@ -36,7 +36,6 @@ export function mountGame(root, {
   let statusMsg = null;
   let lastShownRoll = null;
   let views = [];
-  let targets = [];
   let frameId = null;
   let timerId = null;
   let destroyed = false;
@@ -105,7 +104,6 @@ export function mountGame(root, {
           </div>
           <div class="legend">
             <span><i class="legend-ring"></i>Movable token</span>
-            <span><i class="legend-target"></i>Legal target</span>
           </div>
         </aside>
       </div>
@@ -300,30 +298,10 @@ export function mountGame(root, {
     const legal = state.phase === 'move'
       ? legalMoves(state, state.current, state.dice.lastRoll)
       : [];
-    targets = [];
     const myTurn = mode.isMyTurn ? mode.isMyTurn() : true;
 
     if (!overrides && state.phase === 'move' && myTurn) {
       movable = new Set(legal.map((m) => m.token));
-      const seen = new Set();
-      for (const m of legal) {
-        const [gx, gy] = tokenGridPoint(player.color, m.to, m.token);
-        const key = `${gx.toFixed(2)},${gy.toFixed(2)}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const px = gx * CELL, py = gy * CELL;
-        ctx.beginPath();
-        ctx.arc(px, py, CELL * 0.46, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.2)';
-        ctx.fill();
-        ctx.save();
-        ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = '#b45309';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.restore();
-        targets.push({ x: gx, y: gy, move: m });
-      }
     }
 
     views = drawTokens(ctx, state, {
@@ -576,19 +554,6 @@ export function mountGame(root, {
     ];
   }
 
-  function findTarget(x, y) {
-    let best = null;
-    let bestDist = CELL * 0.62;
-    for (const t of targets) {
-      const dist = Math.hypot(x - t.x * CELL, y - t.y * CELL);
-      if (dist <= bestDist) {
-        best = t;
-        bestDist = dist;
-      }
-    }
-    return best;
-  }
-
   function handleCanvasClick(e) {
     if (destroyed || anim || busy || leaving) return;
     const state = mode.state;
@@ -607,8 +572,6 @@ export function mountGame(root, {
         return;
       }
     }
-    const target = findTarget(x, y);
-    if (target) executeMove(target.move);
   }
 
   function handlePointerMove(e) {
@@ -628,7 +591,7 @@ export function mountGame(root, {
     const legal = legalMoves(state, state.current, state.dice.lastRoll);
     const onToken = hit && hit.pid === state.current
       && legal.some((m) => m.token === hit.index);
-    canvas.style.cursor = onToken || findTarget(x, y) ? 'pointer' : '';
+    canvas.style.cursor = onToken ? 'pointer' : '';
   }
 
   function handleTick() {
