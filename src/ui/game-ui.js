@@ -1,8 +1,9 @@
 import {
-  CELL, BOARD_PX, TURN_TIME_MS, COLOR_HEX, COLOR_DARK,
+  CELL, BOARD_PX, COLOR_HEX, COLOR_DARK,
   legalMoves, tokenGridPoint, absSquare, TRACK_COORDS,
 } from '../engine/index.js';
 import { drawBoard } from '../render/board.js';
+import { drawDice } from '../render/dice.js';
 import {
   drawTokens, hitTestToken, buildMovePath, buildCapturePath, pointOnPath, tokenKey,
 } from '../render/tokens.js';
@@ -37,6 +38,8 @@ export function mountGame(root, {
   let lastShownRoll = null;
   let views = [];
   let frameId = null;
+  let frameScheduled = false;
+  let dieAnim = null;
   let timerId = null;
   let destroyed = false;
   let busy = false;
@@ -86,14 +89,6 @@ export function mountGame(root, {
                 <p class="eyebrow" id="turn-eyebrow">Turn</p>
                 <h2 id="turn-title"></h2>
               </div>
-              <div class="die-wrap">
-                <span class="die" id="die" aria-label="Last roll">·</span>
-                <span class="die-caption">last roll</span>
-              </div>
-            </div>
-            <div class="timer-track" id="timer-track" role="progressbar"
-              aria-label="Turn timer" aria-valuemin="0" aria-valuemax="15" aria-valuenow="15">
-              <div class="timer-fill" id="timer-fill"></div>
             </div>
             <div class="timer-row">
               <span class="muted" id="timer-text">15.0s</span>
@@ -122,9 +117,6 @@ export function mountGame(root, {
   const playerCardsEl = root.querySelector('#player-cards');
   const turnEyebrow = root.querySelector('#turn-eyebrow');
   const turnTitle = root.querySelector('#turn-title');
-  const dieEl = root.querySelector('#die');
-  const timerTrack = root.querySelector('#timer-track');
-  const timerFill = root.querySelector('#timer-fill');
   const timerText = root.querySelector('#timer-text');
   const statusEl = root.querySelector('#status');
   const rollBtn = root.querySelector('#roll-btn');
@@ -166,21 +158,15 @@ export function mountGame(root, {
     return `${active.name}, roll the dice.${pending}`;
   }
 
+  function timerRemaining(state = mode.state) {
+    if (state.phase === 'gameover' || !state.deadlineAt) return null;
+    const ms = Date.parse(state.deadlineAt) - Date.now();
+    return Number.isFinite(ms) ? Math.max(0, ms) : null;
+  }
+
   function updateTimer() {
-    const state = mode.state;
-    if (state.phase === 'gameover' || !state.deadlineAt) {
-      timerFill.style.width = '0%';
-      timerFill.classList.remove('is-low');
-      timerText.textContent = '—';
-      timerTrack.setAttribute('aria-valuenow', '0');
-      return;
-    }
-    const remaining = Math.max(0, Date.parse(state.deadlineAt) - Date.now());
-    const pct = Math.max(0, Math.min(100, (remaining / TURN_TIME_MS) * 100));
-    timerFill.style.width = `${pct}%`;
-    timerFill.classList.toggle('is-low', remaining <= 5000);
-    timerText.textContent = `${(remaining / 1000).toFixed(1)}s`;
-    timerTrack.setAttribute('aria-valuenow', String(Math.ceil(remaining / 1000)));
+    const remaining = timerRemaining();
+    timerText.textContent = remaining == null ? '—' : `${(remaining / 1000).toFixed(1)}s`;
   }
 
   function updateHud() {
@@ -212,9 +198,6 @@ export function mountGame(root, {
         </div>`;
     }).join('');
 
-    dieEl.textContent = lastShownRoll ?? '·';
-    dieEl.classList.toggle('has-value', lastShownRoll != null);
-    dieEl.setAttribute('aria-label', lastShownRoll != null ? `Last roll ${lastShownRoll}` : 'No roll yet');
     statusEl.textContent = statusMsg || defaultStatus(state);
 
     const myTurn = mode.isMyTurn ? mode.isMyTurn() : true;
@@ -293,6 +276,11 @@ export function mountGame(root, {
 
   function renderCanvas(state, overrides) {
     drawBoard(ctx);
+    drawDice(ctx, state, {
+      dieAnim,
+      now: performance.now(),
+      remainingMs: timerRemaining(state),
+    });
     const player = activePlayer(state);
     let movable = new Set();
     const legal = state.phase === 'move'
@@ -317,6 +305,17 @@ export function mountGame(root, {
       cancelAnimationFrame(frameId);
       frameId = null;
     }
+    frameScheduled = false;
+  }
+
+  function scheduleFrame() {
+    if (destroyed || frameScheduled) return;
+    frameScheduled = true;
+    frameId = requestAnimationFrame((now) => {
+      frameScheduled = false;
+      frameId = null;
+      drawScene(now);
+    });
   }
 
   function drawScene(now = performance.now()) {
@@ -345,22 +344,40 @@ export function mountGame(root, {
         overrides.set(c.key, pointOnPath(c.points, capT));
       }
       renderCanvas(state, overrides);
-      frameId = requestAnimationFrame(drawScene);
+      scheduleFrame();
+      return;
+    }
+
+    if (dieAnim) {
+      const raw = (now - dieAnim.start) / dieAnim.duration;
+      if (raw >= 1) {
+        dieAnim = null;
+        renderCanvas(state, null);
+        updateHud();
+        return;
+      }
+      dieAnim.progress = Math.max(0, raw);
+      renderCanvas(state, null);
+      scheduleFrame();
       return;
     }
 
     renderCanvas(state, null);
   }
 
-  function animateDie() {
-    dieEl.animate?.(
-      [
-        { transform: 'rotate(-14deg) scale(1.08)' },
-        { transform: 'rotate(12deg) scale(1.18)' },
-        { transform: 'rotate(0) scale(1)' },
-      ],
-      { duration: 280, easing: 'ease-out' },
-    );
+  function startDieRoll(pid, value) {
+    const prevValue = lastShownRoll;
+    lastShownRoll = value;
+    dieAnim = {
+      pid: pid || mode.state.current,
+      finalValue: value,
+      prevValue,
+      start: performance.now(),
+      duration: 560,
+      progress: 0,
+    };
+    drawScene(performance.now());
+    updateHud();
   }
 
   function shakeBoard() {
@@ -442,28 +459,25 @@ export function mountGame(root, {
       return;
     }
     if (ev.type === 'move') {
-      lastShownRoll = ev.value;
       statusMsg = null;
-      animateDie();
+      startDieRoll(actorId, ev.value);
       drawScene(performance.now());
       updateHud();
       return;
     }
     if (ev.type === 'no-move') {
-      lastShownRoll = ev.value;
       statusMsg = ev.extraRoll
         ? `${actor?.name || 'Player'} rolled ${ev.value}, no legal move — extra roll!`
         : `${actor?.name || 'Player'} rolled ${ev.value}, no legal move — turn passes.`;
-      animateDie();
+      startDieRoll(actorId, ev.value);
       drawScene(performance.now());
       updateHud();
       return;
     }
     if (ev.type === 'voided') {
-      lastShownRoll = 6;
       statusMsg = `Three 6s in a row — turn voided! Everything is restored; ${actor?.name || 'the player'} rolls again.`;
       shakeBoard();
-      animateDie();
+      startDieRoll(actorId, 6);
       drawScene(performance.now());
       updateHud();
       return;
@@ -605,6 +619,7 @@ export function mountGame(root, {
       }
     }
     updateTimer();
+    if (!anim && !dieAnim) renderCanvas(mode.state, null);
   }
 
   async function handleNewGame() {
@@ -648,6 +663,7 @@ export function mountGame(root, {
   function cleanup() {
     if (destroyed) return;
     destroyed = true;
+    dieAnim = null;
     stopAnimationFrame();
     clearInterval(timerId);
     clearTimeout(toastTimer);

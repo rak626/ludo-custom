@@ -1473,59 +1473,11 @@ h2 {
   text-overflow: ellipsis;
 }
 
-.die-wrap {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
 
-.die {
-  display: grid;
-  place-items: center;
-  width: 62px;
-  height: 62px;
-  border-radius: 16px;
-  border: 3px solid #2fbf9a;
-  background: linear-gradient(180deg, #ffffff 0%, #fff5df 100%);
-  color: var(--ink);
-  font-size: 2rem;
-  font-weight: 900;
-  line-height: 1;
-  transform: rotate(-3deg);
-  box-shadow: 0 5px 0 #0f8f6b, 0 10px 16px rgba(20, 90, 70, 0.22), inset 0 3px 0 #fff;
-}
 
-.die-caption {
-  color: var(--muted);
-  font-size: 0.64rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
 
-.timer-track {
-  height: 14px;
-  border-radius: 999px;
-  border: 2px solid #fff;
-  background: #efe3f6;
-  box-shadow: inset 0 2px 4px rgba(80, 40, 100, 0.18);
-  overflow: hidden;
-}
 
-.timer-fill {
-  width: 100%;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #38d996 0%, #ffd23f 70%, #ff9f43 100%);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35);
-  transition: width 0.18s linear;
-}
 
-.timer-fill.is-low {
-  background: linear-gradient(90deg, #ff7a59, #ef3b5f);
-}
 
 .timer-row {
   display: flex;
@@ -1895,12 +1847,6 @@ h2 {
     margin-bottom: 8px;
   }
 
-  .die {
-    width: 52px;
-    height: 52px;
-    font-size: 1.65rem;
-    border-radius: 13px;
-  }
 
   .status {
     min-height: 48px;
