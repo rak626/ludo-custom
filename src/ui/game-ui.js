@@ -79,7 +79,6 @@ export function mountGame(root, {
             </div>
           </div>
           <button class="btn btn-roll board-roll" id="roll-btn" type="button">Roll dice</button>
-          <p class="board-status" id="status" aria-live="polite"></p>
         </div>
 
         <div class="player-cards" id="player-cards"></div>
@@ -98,7 +97,6 @@ export function mountGame(root, {
   const winError = root.querySelector('#win-error');
   const toastEl = root.querySelector('#toast');
   const playerCardsEl = root.querySelector('#player-cards');
-  const statusEl = root.querySelector('#status');
   const rollBtn = root.querySelector('#roll-btn');
   const playAgainBtn = root.querySelector('#play-again');
   const winHomeBtn = root.querySelector('#win-home');
@@ -170,10 +168,10 @@ export function mountGame(root, {
         </div>`;
     }).join('');
 
-    statusEl.textContent = statusMsg || defaultStatus(state);
 
     const myTurn = mode.isMyTurn ? mode.isMyTurn() : true;
     const canRoll = state.phase === 'roll' && !anim && !destroyed && !busy && !leaving && myTurn;
+    rollBtn.hidden = !canRoll;
     rollBtn.disabled = !canRoll;
     rollBtn.textContent = state.phase === 'gameover'
       ? 'Game over'

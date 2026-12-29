@@ -212,19 +212,6 @@ export function drawDice(ctx, state, opts = {}) {
       ctx.fillStyle = `rgba(255, 190, 40, ${0.16 + 0.05 * Math.sin(now / 350)})`;
       ctx.fill();
       drawTimerRect(ctx, 0, 0, size, remainingMs, now);
-      if (remainingMs != null) {
-        const label = `${(remainingMs / 1000).toFixed(1)}s`;
-        ctx.font = '800 13px system-ui, sans-serif';
-        const tw = ctx.measureText(label).width + 18;
-        const pillY = size / 2 + 25;
-        roundRectPath(ctx, -tw / 2, pillY - 11, tw, 22, 11);
-        ctx.fillStyle = 'rgba(43, 27, 77, 0.85)';
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, 0, pillY + 1);
-      }
     }
 
     if (dieAnim && dieAnim.pid === player.id && dieAnim.progress < 1) {

@@ -1455,6 +1455,10 @@ h2 {
   margin: 14px auto 0;
 }
 
+.board-roll[hidden] {
+  display: none;
+}
+
 .btn-roll {
   min-height: 54px;
   color: #482200;
@@ -1465,17 +1469,6 @@ h2 {
 
 .btn-roll:not(:disabled):active {
   box-shadow: 0 2px 0 #c96f00;
-}
-
-.board-status {
-  min-height: 1.5em;
-  margin: 10px 6px 0;
-  color: #fff;
-  font-size: 0.92rem;
-  font-weight: 800;
-  line-height: 1.4;
-  text-align: center;
-  text-shadow: 0 2px 6px rgba(90, 10, 80, 0.45);
 }
 
 .btn-roll:disabled {
